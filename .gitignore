@@ -1,0 +1,29 @@
+# Secrets. Real values live only on the server - see docs/secrets.md.
+.env
+*.env
+.env.*
+!.env-example
+!*.env-example
+
+# Traefik ACME account key and issued certificates
+letsencrypt/*
+!letsencrypt/.gitkeep
+acme*.json
+
+# Runtime logs
+logs/*
+!logs/.gitkeep
+*.log
+
+# Nextcloud user provisioning: contains generated plaintext passwords
+passwords_output.csv
+userlist.csv
+
+# Collected server inventories - review before sharing, never commit
+server-state-*.txt
+
+# Windows "downloaded file" alternate data streams
+*:Zone.Identifier
+
+# Local Claude Code settings
+.claude/settings.local.json

@@ -1,0 +1,35 @@
+log:
+  level: "DEBUG"
+accessLog:
+  filePath: "/logs/access.log"
+
+entryPoints:
+  http:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: https
+          scheme: https
+          priority: 1000
+  https:
+    address: ":443"
+
+providers:
+  docker:
+    endpoint: "tcp://socket-proxy:2375"
+    network: "web"
+    watch: true
+    exposedByDefault: false
+  file:
+    directory: "/config"
+    watch: true
+
+certificatesResolvers:
+  le:
+    env_file: ".env"
+    acme:
+      email: ${LE_MAIL}
+      storage: "/letsencrypt/acme.json"
+      httpChallenge:
+        entryPoint: http

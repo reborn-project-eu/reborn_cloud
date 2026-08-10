@@ -1,0 +1,73 @@
+# reborn-cloud infrastructure
+
+Infrastructure-as-code for the research cloud on `cloud.reborn-project.eu`
+(`65.108.4.186`). This repository is the authoritative source for every stack
+that runs there. Nothing is configured by hand on the server.
+
+## Stacks
+
+| Stack | Directory | What it does | Exposure |
+|---|---|---|---|
+| `traefik` | [docker/traefik](docker/traefik) | TLS termination, HTTP→HTTPS redirect, Let's Encrypt, routing | ports 80, 443 |
+| `nextcloud` | [docker/nextcloud](docker/nextcloud) | Nextcloud + its PostgreSQL | via Traefik, `cloud.reborn-project.eu` |
+| `timescaledb` | [docker/timescaledb](docker/timescaledb) | PostgreSQL + TimescaleDB for research data | `127.0.0.1:5432` only |
+
+Traefik reaches the Docker API through `tecnativa/docker-socket-proxy` in
+read-only, containers-only mode rather than mounting the socket directly.
+
+## Networks
+
+- `web` — **external**, shared by Traefik and anything it routes to. Not created
+  by any compose file. On a rebuild-from-scratch it must exist first:
+  `docker network create web`
+- `docker-internal` (nextcloud) and `socket_net` (traefik) — `internal: true`,
+  no route to the internet.
+
+## Deploying
+
+Deployment is pull-based: the server holds a checkout of this repo and
+reconciles itself. CI validates but never deploys, so no CI system holds
+credentials for the host.
+
+```bash
+make deploy
+```
+
+See [docs/runbook-deploy.md](docs/runbook-deploy.md) for the full procedure and
+[docs/runbook-rollback.md](docs/runbook-rollback.md) for getting back to a known
+good state.
+
+| Target | Purpose |
+|---|---|
+| `make validate` | Check every stack's compose file parses. Safe anywhere, no secrets needed. |
+| `make deploy` | `git pull --ff-only` then `docker compose up -d` per stack. Server only. |
+| `make status` | Container status per stack. |
+| `make drift` | Fail if anything was edited directly on the server. |
+| `make rollback TAG=…` | Check out a tag and reconcile. |
+
+Restrict any target to one stack with `STACKS=nextcloud`.
+
+## The one rule
+
+**Never edit files on the server.** Every change goes through this repo. `make
+drift` exists to catch violations; if it reports changes, reconcile them into
+the repo rather than discarding them, since they may be the only record of a
+fix someone made under pressure.
+
+## Secrets
+
+Secrets are **not** in this repository. Each stack reads a `.env` that exists
+only on the server; the committed `.env-example` records which variables that
+file must define. See [docs/secrets.md](docs/secrets.md).
+
+## Inspecting the server
+
+[scripts/collect-server-state.sh](scripts/collect-server-state.sh) produces a
+read-only inventory of what is actually running — images and digests, volumes,
+networks, mounts, and compose config with variables left unresolved. It starts
+and stops nothing. Use it to verify the repo still matches reality.
+
+## Known issues
+
+Defects and drift found but deliberately not yet fixed are tracked in
+[docs/known-issues.md](docs/known-issues.md).

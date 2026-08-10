@@ -1,0 +1,54 @@
+volumes:
+  nextcloud:
+  db:
+
+services:
+  nextcloud-db:
+      image: postgres:15-alpine
+      container_name: nextcloud-db
+      restart: always
+      env_file:
+        - .env
+      volumes:
+        - db:/var/lib/postgresql/data
+      networks:
+        - docker-internal
+  
+  nextcloud-app:
+      image: nextcloud:latest
+      container_name: nextcloud-app
+      restart: always
+      networks:
+        - web
+        - docker-internal
+      env_file:
+        - .env  
+      volumes:
+        - nextcloud:/var/www/html
+      depends_on:
+        - nextcloud-db
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.nextcloud.rule=Host(`cloud.reborn-project.eu`)"
+        - "traefik.http.routers.nextcloud.entrypoints=https"
+        - "traefik.http.routers.nextcloud.tls=true"
+        - "traefik.http.routers.nextcloud.tls.certresolver=le"
+
+        - "traefik.http.services.nextcloud.loadbalancer.server.port=80"
+
+        - "traefik.http.middlewares.nextcloud-secure-headers.headers.forceSTSHeader=true"
+        - "traefik.http.middlewares.nextcloud-secure-headers.headers.stsSeconds=15552000"
+        - "traefik.http.middlewares.nextcloud-secure-headers.headers.stsIncludeSubdomains=true"
+        - "traefik.http.middlewares.nextcloud-secure-headers.headers.stsPreload=true"
+        - "traefik.http.middlewares.nextcloud-secure-headers.headers.contentTypeNosniff=true"
+        - "traefik.http.middlewares.nextcloud-secure-headers.headers.browserXssFilter=true"
+        - "traefik.http.middlewares.nextcloud-secure-headers.headers.permissionsPolicy=camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+
+        - "traefik.http.routers.nextcloud.middlewares=nextcloud-secure-headers"
+        
+  
+networks:
+  web:
+    external: true
+  docker-internal:
+    internal: true

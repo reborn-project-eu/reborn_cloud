@@ -1,0 +1,37 @@
+services:
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy
+    restart: always
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+    environment:
+      - CONTAINERS=1
+    networks:
+      - socket_net
+
+  traefik:
+    image: "traefik:v3.6"
+    container_name: "traefik"
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: '1g'
+    ports:
+      - "443:443"
+      - "80:80"
+    networks:
+      - web
+      - socket_net
+    volumes:
+      - "./config:/config"
+      - "./letsencrypt:/letsencrypt"
+      - "./logs:/logs"
+      - "./traefik.yml:/etc/traefik/traefik.yml"
+
+networks:
+  web:
+    external: true
+  socket_net:
+    internal: true

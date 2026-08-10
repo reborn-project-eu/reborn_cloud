@@ -1,0 +1,16 @@
+name: validate
+
+# Validates only. Deployment is a pull from the server, so this workflow never
+# needs credentials for the host.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make validate
