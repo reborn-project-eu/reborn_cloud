@@ -26,11 +26,10 @@ leaked:
 - `docker/traefik/letsencrypt/acme.json` — the Let's Encrypt **account private
   key** plus all issued certificates. Mode `600`. Losing it means re-issuing
   every certificate; leaking it means someone else can act as your ACME account.
-- `docker/nextcloud/passwords_output.csv` — generated plaintext user passwords,
-  produced by the Nextcloud user-provisioning script. That script is not
-  currently in this repo; if it comes back, its output must be deleted after the
-  credentials have been distributed: `shred -u passwords_output.csv`. The
-  `.gitignore` rules for it and for `userlist.csv` are in place either way.
+The Nextcloud user-provisioning script that generated plaintext passwords into
+`passwords_output.csv` is no longer in this repo, and its `.gitignore` rules
+were removed with it. If it returns, restore those rules **before** running it —
+its output is a file full of live user passwords sitting in the working tree.
 
 ## Backup
 

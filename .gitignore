@@ -15,10 +15,6 @@ logs/*
 !logs/.gitkeep
 *.log
 
-# Nextcloud user provisioning: contains generated plaintext passwords
-passwords_output.csv
-userlist.csv
-
 # Collected server inventories - review before sharing, never commit
 server-state-*.txt
 
