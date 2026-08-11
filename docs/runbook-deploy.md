@@ -53,10 +53,17 @@ git init -b main
 git remote add origin git@github.com:<owner>/<repo>.git
 git fetch origin
 git reset --mixed origin/main
+git branch --set-upstream-to=origin/main main
 ```
 
 `git reset --mixed` moves `HEAD` and the index to `origin/main` and **leaves
 every file on disk untouched**. Nothing is overwritten, nothing is deleted.
+
+The `--set-upstream-to` line is not optional. `git reset` does not write
+`branch.main.remote` or `branch.main.merge`, so without it `git pull` has no
+upstream to resolve and `make deploy` fails at its first command with
+*"There is no tracking information for the current branch"*. The adoption is
+otherwise fine when this happens — it is missing config, not a bad checkout.
 
 ### 3. Read `git status` — this is the drift report
 

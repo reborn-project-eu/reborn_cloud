@@ -167,10 +167,29 @@ hook needs Docker access, which `bluemke` already has via the `docker` group.
 **Install once** (host configuration — `make deploy` does not apply it):
 
 ```bash
-sudo ln -s /home/bluemke/docker/traefik/logrotate.conf /etc/logrotate.d/traefik
+sudo rm -f /etc/logrotate.d/traefik
+sudo install -o root -g root -m 644 \
+  /home/bluemke/docker/traefik/logrotate.conf /etc/logrotate.d/traefik
 sudo logrotate --debug /etc/logrotate.d/traefik    # dry run, changes nothing
 sudo logrotate --force /etc/logrotate.d/traefik    # first real rotation
 ```
+
+**Install a copy, not a symlink.** When run as root, logrotate refuses any
+config in `/etc/logrotate.d` that is writable by group or others, and it
+evaluates the symlink's *target* — the repo file, mode `0664`:
+
+```
+error: Ignoring /etc/logrotate.d/traefik because it is writable by group or others.
+```
+
+`chmod` on the repo file does not survive: git records only the executable bit,
+so the next clone or checkout recreates it under the server's umask. Hence
+`install`, which sets owner, group and mode atomically.
+
+The trade-off is that this is a copy: **after changing `logrotate.conf` in the
+repo, re-run the `install` command.** `make deploy` will not do it. This is
+exactly the class of host configuration that the planned Ansible stage exists to
+automate.
 
 The dry run is worth doing: logrotate reports permission and syntax problems
 there rather than failing silently at 03:00. After the forced run, check that
