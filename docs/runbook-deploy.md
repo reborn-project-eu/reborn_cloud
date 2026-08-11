@@ -60,24 +60,38 @@ every file on disk untouched**. Nothing is overwritten, nothing is deleted.
 
 ### 3. Read `git status` — this is the drift report
 
+Order matters here, and getting it wrong destroys evidence.
+
+**First materialise `.gitignore`.** It does not exist on the server yet, so
+until it does, every `.env` and `letsencrypt/acme.json` shows up as untracked
+and buries the real signal:
+
 ```bash
-git status
+git checkout -- .gitignore
+git status --short
 ```
 
-Three categories, and each means something different:
+**Then materialise only the files git reports as deleted** — the repo-only
+tooling (`README.md`, `Makefile`, `docs/`, `scripts/`, `.github/`) that the
+server has never had:
 
-- **`deleted:`** — files the repo has that the server does not: `README.md`,
-  `Makefile`, `docs/`, `scripts/`, `.github/`. Expected. Materialise them:
-  ```bash
-  git checkout -- .
-  ```
-  This only writes files that are absent or that differ from the repo. If any
-  stack file appears in this list, **stop** — step 1 was not actually clean.
-- **`modified:`** — genuine drift. The server's version differs from the repo's.
-  Decide which is correct and commit that, deliberately, as its own change.
-- **untracked** — `.env` files and `letsencrypt/acme.json` should *not* appear
-  here at all; `.gitignore` covers them. If they do, the ignore rules are wrong
-  and must be fixed before anything is committed.
+```bash
+git ls-files --deleted -z | xargs -0 --no-run-if-empty git checkout --
+```
+
+> Do **not** use `git checkout -- .` here. It restores every tracked path,
+> including ones that differ, and would silently overwrite a drifted server file
+> with the repo's version — destroying the only record of what is actually
+> running. Verified: with a drifted `traefik.yml`, `git checkout -- .` clobbers
+> it; the `--deleted` form preserves it.
+
+What remains in `git status` is the genuine picture:
+
+- **`modified:`** — real drift. The server's version differs from the repo's.
+  Inspect with `git diff`, decide which is correct, and commit that
+  deliberately as its own change.
+- **untracked** — files on the server that the repo does not know about. Either
+  add them or remove them; leaving them is how things get lost.
 
 ### 4. Verify nothing moved
 
