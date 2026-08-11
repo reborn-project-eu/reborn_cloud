@@ -10,13 +10,21 @@ complete even though it holds no values.
 
 | Stack | File on server | Holds |
 |---|---|---|
-| `traefik` | `traefik/.env` | Let's Encrypt contact address |
+| `traefik` | `traefik/.env` | `LE_MAIL`, the Let's Encrypt contact address. **Does not exist on the server yet** — create it before the first deploy. |
 | `nextcloud` | `nextcloud/.env` | PostgreSQL credentials, Nextcloud admin credentials, trusted domains/proxies |
 | `timescaledb` | `timescaledb/.env` | `POSTGRES_PASSWORD` |
 
 `.gitignore` blocks `.env`, `*.env`, `acme*.json`, `letsencrypt/`,
 `passwords_output.csv` and `userlist.csv`. Verify before every first push to a
 new remote — git history cannot be edited after the fact without a rewrite.
+
+## Generated files
+
+`traefik/traefik.yml` is **generated** by `make render` from
+`traefik.yml.template` plus `LE_MAIL`, and is gitignored. Traefik reads its
+static config from the file or from environment variables but never both, so a
+value held in `.env` has to be substituted into the file before Traefik starts.
+Edit the template, never the generated file.
 
 ## Other credential material on the server
 

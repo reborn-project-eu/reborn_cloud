@@ -27,9 +27,8 @@ providers:
 
 certificatesResolvers:
   le:
-    env_file: ".env"
     acme:
-      email: ${LE_MAIL}
+      email: "${LE_MAIL}"
       storage: "/letsencrypt/acme.json"
       httpChallenge:
         entryPoint: http

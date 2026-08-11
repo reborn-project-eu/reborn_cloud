@@ -4,7 +4,7 @@
 
 STACKS ?= traefik timescaledb nextcloud
 
-.PHONY: help validate deploy status drift rollback
+.PHONY: help validate render deploy status drift rollback
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sed -e 's/:.*## /\t/'
@@ -26,8 +26,21 @@ validate: ## Check every stack's compose file parses (safe to run anywhere)
 	[ $$rc -eq 0 ] && echo "all stacks parse"; \
 	exit $$rc
 
-deploy: ## Pull the repo and reconcile the stacks (server only)
+# Traefik reads its static config only from the file OR from environment
+# variables, never both: with traefik.yml present, TRAEFIK_* env vars and CLI
+# flags are silently ignored. So a value that must live in .env has to be
+# substituted into the file before Traefik starts.
+render: ## Generate traefik/traefik.yml from its template (server only)
+	@command -v envsubst >/dev/null \
+	  || { echo "envsubst missing: apt-get install gettext-base"; exit 1; }
+	@set -a; . ./traefik/.env; set +a; \
+	  [ -n "$${LE_MAIL:-}" ] || { echo "LE_MAIL not set in traefik/.env"; exit 1; }; \
+	  envsubst '$$LE_MAIL' < traefik/traefik.yml.template > traefik/traefik.yml
+	@echo "rendered traefik/traefik.yml"
+
+deploy: ## Pull the repo, render config and reconcile the stacks (server only)
 	git pull --ff-only
+	$(MAKE) render
 	@for s in $(STACKS); do \
 	  echo "--- $$s"; \
 	  docker compose -f $$s/docker-compose.yml up -d || exit 1; \

@@ -10,39 +10,29 @@ the files, not yet confirmed against the running server.
 
 ---
 
-## 1. Traefik never substitutes `${LE_MAIL}` — `unverified`, `open`
+## 1. ACME contact address — `resolved`
 
-[traefik/traefik.yml](../traefik/traefik.yml)
+The repo carried a `traefik.yml` with `env_file: ".env"` and `email: ${LE_MAIL}`.
+The server's copy had **neither**: it hardcoded a real address. The defect was in
+the repo, not in production — certificates were always issued against a valid
+contact, and the repo was the thing describing reality incorrectly.
 
-```yaml
-certificatesResolvers:
-  le:
-    env_file: ".env"        # not a valid key in Traefik's static config
-    acme:
-      email: ${LE_MAIL}     # Traefik does not expand env vars in the static file
-```
+Verified against Traefik v3.6.25 that static configuration comes from the file
+**or** from environment variables, never both. With `traefik.yml` mounted, both
+`--certificatesresolvers.le.acme.email=...` and
+`TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_EMAIL` were silently ignored; remove the
+file and the env var takes effect. So `${LE_MAIL}` inside `traefik.yml` can
+never work, by design.
 
-Two problems in three lines:
+The address now lives in `traefik/.env` and is substituted by `make render`
+before deploy. The repo tracks `traefik/traefik.yml.template`;
+`traefik/traefik.yml` is generated and gitignored. Rendering with the current
+address reproduces the running file byte-for-byte, so this changed nothing about
+what Traefik runs.
 
-- `env_file` is not part of Traefik's static configuration schema. Traefik
-  ignores unknown keys here rather than failing, so this silently does nothing.
-- Traefik does **not** perform environment-variable substitution in
-  `traefik.yml`. The ACME contact address is therefore most likely the literal
-  string `${LE_MAIL}`.
-- [traefik/.env-example](../traefik/.env-example) declares
-  `LE-MAIL` (hyphen) while the reference uses `LE_MAIL` (underscore). A hyphen
-  is not a valid shell variable name, so even a working substitution mechanism
-  would not have found it.
-
-Certificates are being issued regardless, because ACME does not validate the
-contact address. The cost is real but deferred: no expiry warnings and no way
-for Let's Encrypt to reach you.
-
-**Fix:** drop `env_file`, and either hardcode the address in `traefik.yml` (it
-is not a secret) or move the resolver to the CLI/label form where
-`--certificatesresolvers.le.acme.email=$LE_MAIL` does get expanded by Compose.
-Verify with `docker exec traefik traefik version` and by checking the account
-registration inside `acme.json`.
+**Server action required:** `traefik/.env` does not exist on the server yet. It
+must be created with `LE_MAIL=` set before the first `make deploy`, or `render`
+will fail (loudly — verified).
 
 ---
 
@@ -113,33 +103,53 @@ derive the same names from a checkout using this layout. Adding an explicit
 the risk of a differently-named checkout directory creating a duplicate set of
 containers — cheap insurance, worth doing.
 
-### `traefik.yml` — real drift, `open`
+### `traefik.yml` — resolved
 
-The repo copy is 598 bytes; the server's is 589. This file is bind-mounted, so
-it never appears in `docker compose config` and the first inventory did not
-capture its contents. **The repo does not currently describe what Traefik is
-actually running.** Resolve before the cutover.
+The repo's copy (598 bytes) differed from the server's (589). The second
+inventory captured the contents: the server's version is correct and the repo's
+was the broken one. The repo now tracks a template that renders to the server's
+exact bytes (sha256 `271b73a4…`). See issue 1.
 
-This also means issue 1 above is unverified in a stronger sense than stated:
-the `env_file` / `${LE_MAIL}` problem is present in the *repo's* copy, but
-whether it is present on the server is not yet known.
+### `create_users.sh` — server-only, to be removed
 
-### `create_users.sh` — present on server, absent from repo, `open`
+`nextcloud/create_users.sh` (1775 bytes, sha256 `1910d71a…`) exists only on the
+server. Decision taken: remove it from the server so repo and server agree.
+Until that happens it remains unversioned and unbacked-up.
 
-`/home/bluemke/docker/nextcloud/create_users.sh` (1775 bytes) is still on the
-server. The repo's copy was deleted along with its `.gitignore` protections.
-Decide deliberately: bring it back under version control together with the
-`passwords_output.csv` / `userlist.csv` ignore rules, or remove it from the
-server too. Leaving it only on the server is the one outcome to avoid — it is
-then unversioned, unbacked-up, and writes plaintext passwords next to itself.
+### Everything else matches
 
-### Not yet captured
-
-`traefik/config/` contents and `letsencrypt/acme.json` permissions. The
-collection script now captures both; re-run it.
+Confirmed by sha256 against the repo: all three `docker-compose.yml` files and
+`traefik/config/tls.yml` are byte-identical. `logs/access.log` is runtime output,
+correctly ignored.
 
 ### Cosmetic
 
 A stopped `hello-world` container (`gracious_mestorf`, exited April 2026) is
 left over on the host. Harmless, not compose-managed, safe to remove — noted,
 not touched.
+
+---
+
+## 5. Stale ACME credential copy on the server — `open`
+
+`letsencrypt/acme_old.json` (13,218 bytes, mode 600) sits beside the live
+`acme.json` (15,982 bytes, mode 600). It is a second copy of a Let's Encrypt
+account private key and issued certificates, serving no purpose. Delete it: an
+unused private key is pure liability, and it is not covered by any backup or
+rotation process.
+
+Live `acme.json` permissions are correct at `600`.
+
+---
+
+## 6. Traefik access log grows without bound — `open`
+
+`logs/access.log` is 12,998,076 bytes (~13 MB) and rising. Traefik does not
+rotate it. Left alone it fills the disk, which takes down every stack on the
+host — Nextcloud and the database included — not just Traefik.
+
+Fix with logrotate using `copytruncate`, or by sending the access log to stdout
+and letting Docker's json-file driver rotate it via `max-size` / `max-file`.
+
+Note the constraint: Phase 5 of the implementation plan points a Fail2ban jail
+at this file, so whichever option is chosen must keep a readable path on disk.

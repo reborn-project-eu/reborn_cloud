@@ -23,3 +23,6 @@ server-state-*.txt
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Generated from traefik.yml.template by `make render`
+traefik/traefik.yml
