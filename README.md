@@ -54,6 +54,16 @@ drift` exists to catch violations; if it reports changes, reconcile them into
 the repo rather than discarding them, since they may be the only record of a
 fix someone made under pressure.
 
+## Host configuration
+
+Some things live on the host rather than in a container and are **not** applied
+by `make deploy`. They are tracked here but installed once, by hand, until
+host-level automation exists:
+
+- [traefik/logrotate.conf](traefik/logrotate.conf) — rotation for Traefik's
+  access log, symlinked into `/etc/logrotate.d/`. Install step and rationale in
+  [docs/known-issues.md](docs/known-issues.md) issue 6.
+
 ## Secrets
 
 Secrets are **not** in this repository. Each stack reads a `.env` that exists

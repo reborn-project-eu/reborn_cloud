@@ -142,14 +142,52 @@ Live `acme.json` permissions are correct at `600`.
 
 ---
 
-## 6. Traefik access log grows without bound — `open`
+## 6. Traefik access log grows without bound — `fixed, needs install`
 
-`logs/access.log` is 12,998,076 bytes (~13 MB) and rising. Traefik does not
-rotate it. Left alone it fills the disk, which takes down every stack on the
-host — Nextcloud and the database included — not just Traefik.
+`logs/access.log` reached 12,998,076 bytes (~13 MB) since April with no
+rotation. Traefik does not rotate it, and an unbounded log fills the disk, which
+takes down every stack on the host — Nextcloud and the databases included — not
+just Traefik.
 
-Fix with logrotate using `copytruncate`, or by sending the access log to stdout
-and letting Docker's json-file driver rotate it via `max-size` / `max-file`.
+[traefik/logrotate.conf](../traefik/logrotate.conf) fixes it. Verified against
+Traefik v3.6 rather than assumed:
 
-Note the constraint: Phase 5 of the implementation plan points a Fail2ban jail
-at this file, so whichever option is chosen must keep a readable path on disk.
+- on `SIGUSR1`, Traefik closes and reopens the access log — a renamed file is
+  replaced by a fresh one at the live path
+- **without** the signal, Traefik keeps writing to the renamed file and the live
+  path stays empty indefinitely
+
+So the `postrotate` hook is load-bearing, and `copytruncate` — which has a
+data-loss window between copy and truncate — is not needed.
+
+`su bluemke bluemke` is required because `logs/` is group-writable and not owned
+by root; logrotate refuses to rotate such a directory without it. The postrotate
+hook needs Docker access, which `bluemke` already has via the `docker` group.
+
+**Install once** (host configuration — `make deploy` does not apply it):
+
+```bash
+sudo ln -s /home/bluemke/docker/traefik/logrotate.conf /etc/logrotate.d/traefik
+sudo logrotate --debug /etc/logrotate.d/traefik    # dry run, changes nothing
+sudo logrotate --force /etc/logrotate.d/traefik    # first real rotation
+```
+
+The dry run is worth doing: logrotate reports permission and syntax problems
+there rather than failing silently at 03:00. After the forced run, check that
+`access.log` exists again and that a new request appends to it.
+
+Retention is 14 days, compressed. That is deliberately short: access logs
+contain client IP addresses, which are personal data under GDPR, so keeping them
+longer needs a stated purpose. Fail2ban (Phase 5 of the implementation plan)
+reads the live path, which rotation preserves, and follows the file across
+rotation by inode.
+
+### Related, not fixed
+
+Traefik runs at `log.level: "DEBUG"` and that output goes to the container's
+stdout, into Docker's `json-file` driver, which has **no size limit by default**.
+That log grows unbounded too, at a path outside this repo. Fixing it means
+either lowering the log level or adding `logging.options.max-size` /
+`max-file` to the compose file — both change the resolved config and therefore
+recreate the Traefik container, so it needs a deliberate maintenance window
+rather than being folded in here.
