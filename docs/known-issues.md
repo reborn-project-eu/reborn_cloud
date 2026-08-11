@@ -89,5 +89,57 @@ different tag. Decide which is intended.
 
 ## 4. Drift found during adoption
 
-Fill in from the diff in step 2 of [runbook-deploy.md](runbook-deploy.md).
-Nothing recorded yet: the server inventory has not been collected.
+From the inventory taken 2026-08-11 against `reborn-cloud` (`65.108.4.186`).
+
+### Compose files: no drift
+
+All three `docker-compose.yml` files match the repo byte-for-byte, and the
+resolved `docker compose config` output is **semantically identical** for all
+three stacks (compared as parsed YAML, after normalising the project path). The
+only textual difference was line-wrapping of one long Traefik label, caused by
+the server running Compose v5.4.0 against v5.1.4 locally.
+
+Server layout, confirmed from the compose labels:
+
+| Stack | Project name | Directory |
+|---|---|---|
+| traefik | `traefik` | `/home/bluemke/docker/traefik` |
+| nextcloud | `nextcloud` | `/home/bluemke/docker/nextcloud` |
+| timescaledb | `timescaledb` | `/home/bluemke/docker/timescaledb` |
+
+The project names already equal the repo's directory names, so Compose will
+derive the same names from a checkout using this layout. Adding an explicit
+`name:` to each compose file leaves the resolved config unchanged and removes
+the risk of a differently-named checkout directory creating a duplicate set of
+containers — cheap insurance, worth doing.
+
+### `traefik.yml` — real drift, `open`
+
+The repo copy is 598 bytes; the server's is 589. This file is bind-mounted, so
+it never appears in `docker compose config` and the first inventory did not
+capture its contents. **The repo does not currently describe what Traefik is
+actually running.** Resolve before the cutover.
+
+This also means issue 1 above is unverified in a stronger sense than stated:
+the `env_file` / `${LE_MAIL}` problem is present in the *repo's* copy, but
+whether it is present on the server is not yet known.
+
+### `create_users.sh` — present on server, absent from repo, `open`
+
+`/home/bluemke/docker/nextcloud/create_users.sh` (1775 bytes) is still on the
+server. The repo's copy was deleted along with its `.gitignore` protections.
+Decide deliberately: bring it back under version control together with the
+`passwords_output.csv` / `userlist.csv` ignore rules, or remove it from the
+server too. Leaving it only on the server is the one outcome to avoid — it is
+then unversioned, unbacked-up, and writes plaintext passwords next to itself.
+
+### Not yet captured
+
+`docker/traefik/config/` contents and `letsencrypt/acme.json` permissions. The
+collection script now captures both; re-run it.
+
+### Cosmetic
+
+A stopped `hello-world` container (`gracious_mestorf`, exited April 2026) is
+left over on the host. Harmless, not compose-managed, safe to remove — noted,
+not touched.

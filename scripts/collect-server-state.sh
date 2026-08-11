@@ -77,6 +77,28 @@ service:       {{index .Config.Labels "com.docker.compose.service"}}' "$c"
   for d in $dirs; do
     section "PROJECT DIR $d"
     ls -la "$d"
+
+    echo
+    echo "--- files (mode, size, path) ---"
+    find "$d" -type f -printf '%M %8s %P\n' | sort -k3
+
+    echo
+    echo "--- sha256, secrets excluded ---"
+    find "$d" -type f ! -name '.env' ! -name '.env.*' ! -name 'acme*.json' \
+      ! -name 'passwords_output.csv' ! -name 'userlist.csv' \
+      -exec sha256sum {} + | sed "s| $d/| |"
+
+    # Bind-mounted config files are part of the deployed configuration but do
+    # not appear in `docker compose config`, so drift in them is otherwise
+    # invisible. acme.json is deliberately not matched here.
+    echo
+    echo "--- bind-mounted config file contents ---"
+    find "$d" -type f \( -name '*.yml' -o -name '*.yaml' -o -name '*.toml' -o -name '*.sh' \) \
+      ! -name 'docker-compose.yml' | sort | while read -r f; do
+        printf '\n----- %s -----\n' "${f#"$d"/}"
+        cat "$f"
+      done
+
     echo
     echo "--- docker compose config --no-interpolate ---"
     (cd "$d" && docker compose config --no-interpolate) 2>&1
