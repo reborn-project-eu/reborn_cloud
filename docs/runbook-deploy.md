@@ -22,117 +22,81 @@ know which before you start.
 
 ## First-time adoption (cutover)
 
-Run once, to put the already-running containers under this repo's control
-without disrupting them. Nextcloud is live — every step before the last is
-read-only.
+Run once, to put the already-running containers under this repo's control.
 
-### 1. Capture what is actually running
+The checkout goes at **`/home/bluemke/docker`** — the directory the stacks
+already occupy. Every bind-mount path therefore stays identical and Compose
+derives the same project names (`traefik`, `nextcloud`, `timescaledb`) from the
+same directory names. Nothing about the running configuration changes, so
+adoption runs **no `docker compose` command at all**. It is purely a git
+operation, and the containers are never touched.
+
+### 1. Confirm the repo still matches the server
 
 ```bash
 ./scripts/collect-server-state.sh
 ```
 
-Read the report. The value you need from it is each stack's
-`com.docker.compose.project` and `working_dir` labels. Do not guess these.
+Diff the report's `docker compose config --no-interpolate` and
+`bind-mounted config file contents` sections against this repo. Both must match
+before you continue — adoption assumes the repo already describes reality, and
+does nothing to make it so.
 
-### 2. Reconcile the repo against reality
+Outstanding items are tracked in [known-issues.md](known-issues.md); resolve the
+ones marked as drift first.
 
-Diff the report's `docker compose config --no-interpolate` sections against this
-repo. Every difference is either a stale repo file (update the repo) or drift on
-the server (record it in [known-issues.md](known-issues.md)).
-
-**Do not fix drift during the cutover.** If adoption then fails you will not be
-able to tell a bad adoption from a config change.
-
-### 3. Choose the cutover shape
-
-This is the decision the whole procedure turns on, and it depends on where the
-stacks currently live on disk.
-
-Compose identifies containers by **project name**, which it derives from the
-directory name unless the compose file sets `name:`. It treats a container as
-needing recreation when the resolved config changes — and **bind-mount source
-paths are part of that config**.
-
-Traefik bind-mounts `./config`, `./letsencrypt` and `./logs`. So:
-
-- **Named volumes** (`nextcloud`, `db`, `timescaledb_data`) are project-scoped
-  names. They survive a path change untouched.
-- **Traefik's bind mounts** are absolute paths. Moving the stack to a new
-  directory changes them, and Traefik **will be recreated**.
-
-**Preferred: adopt in place.** Make the existing directories the git checkout so
-no path changes at all, and every container is genuinely untouched:
+### 2. Adopt the directory
 
 ```bash
-# in a scratch dir on the server
-git clone <repo-url> /tmp/adopt
-# verify /tmp/adopt matches the live dirs, then move the git metadata in
-mv /tmp/adopt/.git /path/to/live/checkout/
-cd /path/to/live/checkout && git status   # should show only expected differences
+cd /home/bluemke/docker
+git init -b main
+git remote add origin git@github.com:<owner>/<repo>.git
+git fetch origin
+git reset --mixed origin/main
 ```
 
-This only works if the live layout can be made to match the repo's
-`docker/<stack>/` layout. The report from step 1 tells you whether it can.
+`git reset --mixed` moves `HEAD` and the index to `origin/main` and **leaves
+every file on disk untouched**. Nothing is overwritten, nothing is deleted.
 
-**Fallback: clone to a new path.** Accept that Traefik gets recreated, and
-before starting anything, copy its state across — an empty `letsencrypt/` makes
-Traefik re-request every certificate and Let's Encrypt rate-limits duplicate
-certificates to 5 per week:
+### 3. Read `git status` — this is the drift report
 
 ```bash
-cp -a /old/path/letsencrypt/acme.json /new/path/docker/traefik/letsencrypt/
-cp -a /old/path/config/.            /new/path/docker/traefik/config/
-chmod 600 /new/path/docker/traefik/letsencrypt/acme.json
+git status
 ```
 
-Either way, pin the project name in each compose file to the value from step 1
-so Compose adopts the running containers instead of creating a second set
-alongside them:
+Three categories, and each means something different:
 
-```yaml
-name: nextcloud    # must equal com.docker.compose.project from the report
-```
+- **`deleted:`** — files the repo has that the server does not: `README.md`,
+  `Makefile`, `docs/`, `scripts/`, `.github/`. Expected. Materialise them:
+  ```bash
+  git checkout -- .
+  ```
+  This only writes files that are absent or that differ from the repo. If any
+  stack file appears in this list, **stop** — step 1 was not actually clean.
+- **`modified:`** — genuine drift. The server's version differs from the repo's.
+  Decide which is correct and commit that, deliberately, as its own change.
+- **untracked** — `.env` files and `letsencrypt/acme.json` should *not* appear
+  here at all; `.gitignore` covers them. If they do, the ignore rules are wrong
+  and must be fixed before anything is committed.
 
-### 4. Copy the secrets across
+### 4. Verify nothing moved
 
-Server to server — the `.env` files must not transit your workstation.
+No container should have been recreated, because nothing ran against Docker:
 
 ```bash
-cp /old/path/<stack>/.env /new/path/docker/<stack>/.env
+docker ps --format '{{.Names}} {{.ID}} {{.RunningFor}}'   # unchanged
+make validate                                             # all stacks parse
+make drift                                                # "no drift"
+curl -sI https://cloud.reborn-project.eu | head -1        # 200 or 302
 ```
 
-### 5. Prove it is a no-op before it runs
+Container IDs and uptimes must be **identical** to the inventory from step 1.
+
+Then tag the adopted state:
 
 ```bash
-(cd /old/path/<stack> && docker compose config) > /tmp/old.yml
-(cd /new/path/docker/<stack> && docker compose config) > /tmp/new.yml
-diff /tmp/old.yml /tmp/new.yml
-```
-
-Empty diff, or a diff you have explained line by line, or **stop**. Both files
-contain resolved secrets: `shred -u` them afterwards.
-
-### 6. Reconcile
-
-```bash
-docker ps --format '{{.Names}} {{.ID}} {{.RunningFor}}' > /tmp/before.txt
-make deploy
-docker ps --format '{{.Names}} {{.ID}} {{.RunningFor}}' > /tmp/after.txt
-diff /tmp/before.txt /tmp/after.txt
-```
-
-Expected: **no difference** — same container IDs, same uptime. If you took the
-fallback path, Traefik alone will differ; nothing else may.
-
-### 7. Verify and tag
-
-```bash
-curl -sI https://cloud.reborn-project.eu | head -1     # 200 or 302
-curl -sI https://cloud.reborn-project.eu 2>&1 | grep -i strict-transport   # HSTS present
-docker volume ls                                       # unchanged from step 1
 git tag adopted-$(date +%F) && git push --tags
 ```
 
-Log in to Nextcloud as a real user before you call it done. A valid certificate
+Log in to Nextcloud as a real user before calling it done. A valid certificate
 and a 200 do not prove the database is still attached.

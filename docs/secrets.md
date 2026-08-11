@@ -10,9 +10,9 @@ complete even though it holds no values.
 
 | Stack | File on server | Holds |
 |---|---|---|
-| `traefik` | `docker/traefik/.env` | Let's Encrypt contact address |
-| `nextcloud` | `docker/nextcloud/.env` | PostgreSQL credentials, Nextcloud admin credentials, trusted domains/proxies |
-| `timescaledb` | `docker/timescaledb/.env` | `POSTGRES_PASSWORD` |
+| `traefik` | `traefik/.env` | Let's Encrypt contact address |
+| `nextcloud` | `nextcloud/.env` | PostgreSQL credentials, Nextcloud admin credentials, trusted domains/proxies |
+| `timescaledb` | `timescaledb/.env` | `POSTGRES_PASSWORD` |
 
 `.gitignore` blocks `.env`, `*.env`, `acme*.json`, `letsencrypt/`,
 `passwords_output.csv` and `userlist.csv`. Verify before every first push to a
@@ -23,7 +23,7 @@ new remote — git history cannot be edited after the fact without a rewrite.
 Not `.env` files, but equally unrecoverable if lost and equally damaging if
 leaked:
 
-- `docker/traefik/letsencrypt/acme.json` — the Let's Encrypt **account private
+- `traefik/letsencrypt/acme.json` — the Let's Encrypt **account private
   key** plus all issued certificates. Mode `600`. Losing it means re-issuing
   every certificate; leaking it means someone else can act as your ACME account.
 The Nextcloud user-provisioning script that generated plaintext passwords into
@@ -37,7 +37,7 @@ Because secrets are outside version control, restoring this repository is not
 enough to restore the service. Back up separately and encrypted:
 
 - every `docker/*/.env`
-- `docker/traefik/letsencrypt/acme.json`
+- `traefik/letsencrypt/acme.json`
 
 Without these, a rebuild produces empty stacks with no certificates and no
 database access.

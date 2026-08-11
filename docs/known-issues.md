@@ -12,7 +12,7 @@ the files, not yet confirmed against the running server.
 
 ## 1. Traefik never substitutes `${LE_MAIL}` — `unverified`, `open`
 
-[docker/traefik/traefik.yml](../docker/traefik/traefik.yml)
+[traefik/traefik.yml](../traefik/traefik.yml)
 
 ```yaml
 certificatesResolvers:
@@ -29,7 +29,7 @@ Two problems in three lines:
 - Traefik does **not** perform environment-variable substitution in
   `traefik.yml`. The ACME contact address is therefore most likely the literal
   string `${LE_MAIL}`.
-- [docker/traefik/.env-example](../docker/traefik/.env-example) declares
+- [traefik/.env-example](../traefik/.env-example) declares
   `LE-MAIL` (hyphen) while the reference uses `LE_MAIL` (underscore). A hyphen
   is not a valid shell variable name, so even a working substitution mechanism
   would not have found it.
@@ -48,8 +48,8 @@ registration inside `acme.json`.
 
 ## 2. Floating image tags — `open`
 
-- [docker/nextcloud/docker-compose.yml](../docker/nextcloud/docker-compose.yml): `nextcloud:latest`
-- [docker/timescaledb/docker-compose.yml](../docker/timescaledb/docker-compose.yml): `timescale/timescaledb:latest-pg15`
+- [nextcloud/docker-compose.yml](../nextcloud/docker-compose.yml): `nextcloud:latest`
+- [timescaledb/docker-compose.yml](../timescaledb/docker-compose.yml): `timescale/timescaledb:latest-pg15`
 
 A `docker compose pull` can cross a Nextcloud major version. Nextcloud does not
 support downgrades and refuses to skip major versions, so an unattended jump can
@@ -66,7 +66,7 @@ from the server inventory.
 
 ## 3. `timescaledb` stack does not match its own plan — `open`
 
-[docker/timescaledb/docker-compose.yml](../docker/timescaledb/docker-compose.yml)
+[timescaledb/docker-compose.yml](../timescaledb/docker-compose.yml)
 is a first draft. Against Phase 1 of
 [research_infrastructure_implementation_plan.md](../research_infrastructure_implementation_plan.md)
 it is missing:
@@ -135,7 +135,7 @@ then unversioned, unbacked-up, and writes plaintext passwords next to itself.
 
 ### Not yet captured
 
-`docker/traefik/config/` contents and `letsencrypt/acme.json` permissions. The
+`traefik/config/` contents and `letsencrypt/acme.json` permissions. The
 collection script now captures both; re-run it.
 
 ### Cosmetic

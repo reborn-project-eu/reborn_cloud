@@ -40,10 +40,10 @@ Taking Traefik down removes all public access while leaving data and the other
 containers alone.
 
 ```bash
-docker compose -f docker/traefik/docker-compose.yml down
+docker compose -f traefik/docker-compose.yml down
 ```
 
-Bring it back with `docker compose -f docker/traefik/docker-compose.yml up -d`.
+Bring it back with `docker compose -f traefik/docker-compose.yml up -d`.
 `acme.json` persists across this, so certificates are not re-requested.
 
 ## After any rollback

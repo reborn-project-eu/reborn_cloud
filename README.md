@@ -8,9 +8,9 @@ that runs there. Nothing is configured by hand on the server.
 
 | Stack | Directory | What it does | Exposure |
 |---|---|---|---|
-| `traefik` | [docker/traefik](docker/traefik) | TLS termination, HTTP→HTTPS redirect, Let's Encrypt, routing | ports 80, 443 |
-| `nextcloud` | [docker/nextcloud](docker/nextcloud) | Nextcloud + its PostgreSQL | via Traefik, `cloud.reborn-project.eu` |
-| `timescaledb` | [docker/timescaledb](docker/timescaledb) | PostgreSQL + TimescaleDB for research data | `127.0.0.1:5432` only |
+| `traefik` | [traefik](traefik) | TLS termination, HTTP→HTTPS redirect, Let's Encrypt, routing | ports 80, 443 |
+| `nextcloud` | [nextcloud](nextcloud) | Nextcloud + its PostgreSQL | via Traefik, `cloud.reborn-project.eu` |
+| `timescaledb` | [timescaledb](timescaledb) | PostgreSQL + TimescaleDB for research data | `127.0.0.1:5432` only |
 
 Traefik reaches the Docker API through `tecnativa/docker-socket-proxy` in
 read-only, containers-only mode rather than mounting the socket directly.
