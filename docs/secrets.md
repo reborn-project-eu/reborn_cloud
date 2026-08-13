@@ -44,7 +44,7 @@ its output is a file full of live user passwords sitting in the working tree.
 Because secrets are outside version control, restoring this repository is not
 enough to restore the service. Back up separately and encrypted:
 
-- every `docker/*/.env`
+- every `<stack>/.env`
 - `traefik/letsencrypt/acme.json`
 
 Without these, a rebuild produces empty stacks with no certificates and no

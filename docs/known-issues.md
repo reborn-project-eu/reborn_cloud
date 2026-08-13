@@ -97,6 +97,10 @@ Server layout, confirmed from the compose labels:
 | nextcloud | `nextcloud` | `/home/bluemke/docker/nextcloud` |
 | timescaledb | `timescaledb` | `/home/bluemke/docker/timescaledb` |
 
+> Historical record from the adoption. The tree was later relocated to
+> `/opt/reborn-cloud` — see [runbook-relocate.md](runbook-relocate.md). Project
+> names are unchanged, because they derive from the stack subdirectory names.
+
 The project names already equal the repo's directory names, so Compose will
 derive the same names from a checkout using this layout. Adding an explicit
 `name:` to each compose file leaves the resolved config unchanged and removes
@@ -169,7 +173,7 @@ hook needs Docker access, which `bluemke` already has via the `docker` group.
 ```bash
 sudo rm -f /etc/logrotate.d/traefik
 sudo install -o root -g root -m 644 \
-  /home/bluemke/docker/traefik/logrotate.conf /etc/logrotate.d/traefik
+  /opt/reborn-cloud/traefik/logrotate.conf /etc/logrotate.d/traefik
 sudo logrotate --debug /etc/logrotate.d/traefik    # dry run, changes nothing
 sudo logrotate --force /etc/logrotate.d/traefik    # first real rotation
 ```

@@ -1,7 +1,7 @@
 # reborn-cloud infrastructure
 
 Infrastructure-as-code for the research cloud on `cloud.reborn-project.eu`
-(`65.108.4.186`). This repository is the authoritative source for every stack
+(`65.108.4.186`), deployed from a checkout at `/opt/reborn-cloud`. This repository is the authoritative source for every stack
 that runs there. Nothing is configured by hand on the server.
 
 ## Stacks
@@ -61,7 +61,9 @@ by `make deploy`. They are tracked here but installed once, by hand, until
 host-level automation exists:
 
 - [traefik/logrotate.conf](traefik/logrotate.conf) — rotation for Traefik's
-  access log, symlinked into `/etc/logrotate.d/`. Install step and rationale in
+  access log. Installed as a root-owned **copy** in `/etc/logrotate.d/`, not a
+  symlink: logrotate ignores configs writable by group or others. Re-run the
+  install after editing. Rationale in
   [docs/known-issues.md](docs/known-issues.md) issue 6.
 
 ## Secrets

@@ -5,15 +5,19 @@
 !.env-example
 !*.env-example
 
-# Traefik ACME account key and issued certificates
-letsencrypt/*
-!letsencrypt/.gitkeep
+# Traefik ACME account key and issued certificates.
+# The `**/` matters: a pattern containing a slash is anchored to this file's
+# directory, so a bare `letsencrypt/*` would only ever match at the repo root.
+**/letsencrypt/*
+!**/letsencrypt/.gitkeep
 acme*.json
 
-# Runtime logs
-logs/*
-!logs/.gitkeep
+# Runtime logs, including the files logrotate leaves behind (access.log.1,
+# access.log.2.gz). `*.log` alone does not match those.
+**/logs/*
+!**/logs/.gitkeep
 *.log
+*.log.[0-9]*
 
 # Collected server inventories - review before sharing, never commit
 server-state-*.txt

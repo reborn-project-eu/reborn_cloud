@@ -24,8 +24,8 @@ know which before you start.
 
 Run once, to put the already-running containers under this repo's control.
 
-The checkout goes at **`/home/bluemke/docker`** — the directory the stacks
-already occupy. Every bind-mount path therefore stays identical and Compose
+The checkout goes at **`/opt/reborn-cloud`** — the directory the stacks
+occupy. Every bind-mount path therefore stays identical and Compose
 derives the same project names (`traefik`, `nextcloud`, `timescaledb`) from the
 same directory names. Nothing about the running configuration changes, so
 adoption runs **no `docker compose` command at all**. It is purely a git
@@ -48,7 +48,7 @@ ones marked as drift first.
 ### 2. Adopt the directory
 
 ```bash
-cd /home/bluemke/docker
+cd /opt/reborn-cloud
 git init -b main
 git remote add origin git@github.com:<owner>/<repo>.git
 git fetch origin
