@@ -54,13 +54,41 @@ outdated".
 
 ## Install (once)
 
-### 1. Storage Box
+### 1. Generate the backup's SSH key first
+
+The Storage Box creation dialog asks for a public key, so the key has to exist
+before you order the box. Generate a **new, dedicated** key on the server — not
+your personal key:
+
+```bash
+sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_borg -C 'reborn-cloud borg'
+sudo cat /root/.ssh/id_borg.pub    # paste this into Hetzner in step 2
+```
+
+Why dedicated and not your personal key:
+
+- **No passphrase, because the run is unattended** (systemd, 03:00, nobody at
+  the keyboard). Your personal key is passphrase-protected in an agent and
+  cannot be used this way without weakening it.
+- **Owned by root**, because the backup runs as root. Your personal key lives in
+  your home directory; using it would re-couple the backup to your account —
+  the coupling the `/opt` relocation removed.
+- **Revocable in isolation.** Compromise or decommission the server and you
+  delete one key from one sub-account, affecting nothing else you own.
+
+Give Hetzner the **public** half only (`id_borg.pub`), never the private key.
+`ssh-keygen`'s default output is OpenSSH format, which is what Hetzner needs.
+
+### 2. Storage Box
 
 Order a BX31 in **FSN1** — a different country and datacentre from the HEL1
 server, so a site incident cannot take out both.
 
-- Create a **sub-account** limited to `/home/backups/reborn-cloud`.
-- Upload the server's public key in **OpenSSH format**; Hetzner rejects RFC4716.
+- Create a **sub-account** with its home directory set to `/home/backups`. The
+  repository path is appended to this, so the repo ends up at
+  `/home/backups/reborn-cloud` — see `BORG_REPO` below.
+- Paste the **`id_borg.pub`** from step 1 in **OpenSSH format**; Hetzner rejects
+  RFC4716. (Already created the box? Add the key via its SSH-keys panel instead.)
 - Enable **SSH support** — that is what opens port 23. Port 22 is always on but
   offers only SCP/SFTP and will not serve Borg.
 - Disable Samba/CIFS, WebDAV, FTP and HTTPS. None are needed.
@@ -109,7 +137,7 @@ the property that is hard to change later.
 > disaster you will need another Hetzner host, or must flip the setting from the
 > Hetzner console first. Do not discover this during the disaster.
 
-### 2. Server prerequisites
+### 3. Server prerequisites
 
 ```bash
 sudo apt-get install borgbackup
@@ -124,47 +152,99 @@ hold the package so an unattended upgrade cannot cross it:
 sudo apt-mark hold borgbackup
 ```
 
-Dedicated key, no passphrase — the run is unattended — and pre-seed the host key
-so SSH never prompts mid-run:
+Pre-seed the Storage Box host key so SSH never prompts mid-run. This needs the
+box to exist (step 2), so it comes here, not with the key generation in step 1:
 
 ```bash
-sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_borg -C 'reborn-cloud borg'
 sudo ssh-keyscan -p 23 uXXXXXX.your-storagebox.de | sudo tee -a /root/.ssh/known_hosts
 ```
 
-### 3. Put the passphrase somewhere else — before initialising anything
+### 4. Put the passphrase somewhere else — before initialising anything
 
 This is the circular dependency that kills backup projects: the passphrase and
 key live on the machine the backup exists to replace.
 
+Before initialising:
+
 - Generate a strong passphrase and store it in the institutional password
   manager, **not** only on this server.
-- After `borg init`, run `borg key export` and store that output separately.
 - Verify a **second person** can retrieve the passphrase.
 
-A repository you cannot decrypt is not a backup.
+`borg key export` comes *after* init (it reads the repo), so it is step 6. A
+repository you cannot decrypt is not a backup.
 
-### 4. Configure and initialise
+> **Every manual borg command needs `--remote-path=borg-1.4`.** Hetzner has no
+> plain `borg` binary, only `borg-1.1/1.2/1.4`. Omit the flag and you get
+> `exec request failed on channel 0 … Is borg working on the server?` — SSH
+> connected, but the remote could not launch borg. `backup.sh` adds the flag
+> automatically via its `borg()` wrapper; hand-typed commands must include it.
+
+### 5. Configure and initialise
+
+Fill in `/etc/reborn-backup.env` first, then init against that same repo URL so
+there is one source of truth. `borg init` reads `BORG_REPO`, `BORG_PASSPHRASE`
+and `BORG_RSH` from the environment, so no repo argument is needed:
 
 ```bash
 sudo install -o root -g root -m 600 /dev/null /etc/reborn-backup.env
-sudo editor /etc/reborn-backup.env      # see backup/backup.env-example
-sudo borg init --encryption=repokey --remote-path=borg-1.4 <repo>
+sudo editor /etc/reborn-backup.env      # set BORG_REPO etc; see backup/backup.env-example
+sudo bash -c 'set -a; . /etc/reborn-backup.env; set +a; \
+  borg init --encryption=repokey --remote-path="$BORG_REMOTE_PATH"'
 ```
 
-### 5. Seed run
+Source the file — do **not** try `env $(grep … | xargs)`. `BORG_RSH`'s value
+contains spaces, which `xargs` word-splits and `env` then chokes on; borg never
+runs and no repository is created. Sourcing is also exactly how `backup.sh` reads
+the config, so if `borg init` works this way, the nightly run will too. If it
+fails to source, the culprit is almost always an unquoted value — see the quoting
+note in [backup.env-example](../backup/backup.env-example).
+
+`BORG_REPO` looks like
+`ssh://u123456-sub1@u123456.your-storagebox.de:23/./reborn-cloud` — see the
+annotated example in [backup/backup.env-example](../backup/backup.env-example).
+The part that bites: the path after `/./` is **relative to the login home**, and
+a Hetzner sub-account's home is usually `/home` (confirm with
+`sftp -P 23 … ` then `pwd`). So `/./reborn-cloud` resolves to `/home/reborn-cloud`.
+A leading `//` would mean an absolute filesystem path instead. Two failure modes
+seen in practice:
+
+- **`Invalid location format: ""`** — `BORG_REPO` is empty. The env line is
+  blank or malformed, or it was sourced without `set -a` so borg never received
+  it. Check with `sudo bash -c '. /etc/reborn-backup.env; echo "[$BORG_REPO]"'`.
+- **`There is already something at /home`** — the path resolved to the home root
+  instead of the subdirectory. borg only initialises an empty or not-yet-existing
+  directory; point it at `/./reborn-cloud`, and make sure that directory does not
+  already contain Hetzner's auto-created `.hsh_history` (delete it via sftp first,
+  or let borg create the directory fresh).
+
+### 6. Export the repository key — after init
+
+`borg key export` reads the repo, so it runs now, not before init. It also needs
+`--remote-path` like every manual borg call:
+
+```bash
+sudo bash -c 'set -a; . /etc/reborn-backup.env; set +a; \
+  borg key export --remote-path="$BORG_REMOTE_PATH" :: /root/reborn-cloud.borgkey'
+```
+
+Move `/root/reborn-cloud.borgkey` to the password manager / offline store — with
+the passphrase it decrypts everything — then `sudo shred -u` it from the server.
+
+### 7. Seed run
 
 The first archive uploads everything and will take a while. Run it **manually
 and outside maintenance mode** — that archive is not a restore target, it just
-seeds deduplication so the nightly runs are short:
+seeds deduplication so the nightly runs are short. Note the sourced env and
+`--remote-path`, without which this fails the same way `key export` did:
 
 ```bash
-sudo borg create --stats --compression zstd,3 \
-  --exclude-from /opt/reborn-cloud/backup/borg-exclude.txt \
-  '::seed-{now}' /var/lib/docker/volumes/nextcloud_nextcloud/_data
+sudo bash -c 'set -a; . /etc/reborn-backup.env; set +a; \
+  borg create --stats --compression zstd,3 --remote-path="$BORG_REMOTE_PATH" \
+    --exclude-from /opt/reborn-cloud/backup/borg-exclude.txt \
+    "::seed-{now}" /var/lib/docker/volumes/nextcloud_nextcloud/_data'
 ```
 
-### 6. Install the job
+### 8. Install the job
 
 ```bash
 cd /opt/reborn-cloud
@@ -203,12 +283,16 @@ is `opt/reborn-cloud/traefik/.env` inside an archive. Extraction is always
 relative to the current directory, so `cd` somewhere safe first — never extract
 straight over a live tree.
 
-Set the environment once per shell:
+Set the environment once per shell. The `set -a` matters: it **exports**
+`BORG_REPO`, `BORG_PASSPHRASE` and `BORG_REMOTE_PATH`, so every bare `borg`
+command below inherits them — including the remote path Hetzner requires. Skip it
+(or open a fresh shell) and the commands fail with `exec request failed on
+channel 0 … Is borg working on the server?`.
 
 ```bash
 sudo -i
 set -a; . /etc/reborn-backup.env; set +a
-borg list
+borg list          # if this works, the rest of the section will too
 ```
 
 ### 1. A user deleted a file — the common case

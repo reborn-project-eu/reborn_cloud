@@ -58,7 +58,15 @@ borg() { command borg --remote-path="$BORG_REMOTE_PATH" "$@"; }
 
 occ() { docker exec -u www-data "$NEXTCLOUD_APP" php occ "$@"; }
 
-newest_archive() { borg list --last 1 --short 2>/dev/null | head -1; }
+# Only real nightly archives count. The one-off `seed-*` archive has a different
+# name on purpose (it is not a consistent backup), so it must not satisfy a
+# freshness check or its timestamp break the parser. Filtering in the shell
+# avoids depending on borg's --glob-archives/--match-archives flag, which was
+# renamed across borg versions. `borg list --short` is oldest-first, so tail -1
+# is the newest match.
+newest_archive() {
+    borg list --short 2>/dev/null | grep "^${ARCHIVE_PREFIX}-" | tail -1
+}
 
 # ---------------------------------------------------------------- subcommands
 
@@ -72,7 +80,7 @@ cmd_check() {
 cmd_status() {
     local name stamp epoch age
     name=$(newest_archive) || true
-    [ -n "$name" ] || die "no archives in the repository"
+    [ -n "$name" ] || die "no ${ARCHIVE_PREFIX}-* archives yet (a seed archive does not count) - run a real backup first"
 
     # The archive name carries the timestamp, so this needs no JSON parser.
     stamp=${name#"$ARCHIVE_PREFIX"-}
