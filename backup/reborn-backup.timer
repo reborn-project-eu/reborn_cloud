@@ -1,0 +1,20 @@
+[Unit]
+Description=Nightly reborn-cloud backup
+Documentation=file:///opt/reborn-cloud/docs/runbook-backup.md
+
+[Timer]
+OnCalendar=03:00
+
+# If the machine was down at 03:00, run on the next boot rather than skipping a
+# night. The trade-off is deliberate: this can put Nextcloud into maintenance
+# mode for a minute or two during the working day. A missed backup is worse
+# than a brief midday window.
+Persistent=true
+
+# Avoid starting at exactly the same second every night.
+RandomizedDelaySec=300
+
+Unit=reborn-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -44,6 +44,10 @@ good state.
 | `make status` | Container status per stack. |
 | `make drift` | Fail if anything was edited directly on the server. |
 | `make rollback TAG=…` | Check out a tag and reconcile. |
+| `make backup` | Run a backup now. Server only. |
+| `make backup-status` | Fail if the newest archive is older than 48h. |
+| `make backup-list` | List archives. |
+| `make backup-check` | Verify repository integrity (slow). |
 
 Restrict any target to one stack with `STACKS=nextcloud`.
 
@@ -65,6 +69,10 @@ host-level automation exists:
   symlink: logrotate ignores configs writable by group or others. Re-run the
   install after editing. Rationale in
   [docs/known-issues.md](docs/known-issues.md) issue 6.
+- [backup/](backup/) — nightly Borg backup to a Hetzner Storage Box. The script
+  and systemd units are installed as root-owned copies; the passphrase lives in
+  `/etc/reborn-backup.env`, not in git. Full procedure, restore steps and the
+  known alerting gap in [docs/runbook-backup.md](docs/runbook-backup.md).
 
 ## Secrets
 

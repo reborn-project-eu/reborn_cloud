@@ -1,0 +1,23 @@
+[Unit]
+Description=reborn-cloud backup to Hetzner Storage Box
+Documentation=file:///opt/reborn-cloud/docs/runbook-backup.md
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/reborn-backup
+
+# The default TimeoutStartSec of 90s would kill the run mid-archive. A bound is
+# still wanted rather than `infinity`: on timeout systemd sends SIGTERM, the
+# script's trap fires and Nextcloud leaves maintenance mode. Unbounded, a hung
+# run would keep the site down until somebody noticed.
+TimeoutStartSec=6h
+
+# Give the trap time to talk to the Nextcloud container before SIGKILL.
+TimeoutStopSec=120
+KillMode=mixed
+KillSignal=SIGTERM
+
+# No [Install]: this unit is started by reborn-backup.timer, and manually with
+# `systemctl start reborn-backup.service`.

@@ -133,8 +133,20 @@ sudo logrotate --debug /etc/logrotate.d/traefik
   per-user `--global` exception
 - `sudo logrotate --debug /etc/logrotate.d/traefik` reports no permission
   complaint about the new directory ownership
-- `sudo -u '#1001' test -r /opt/reborn-cloud/traefik/.env` — confirm a
-  *non*-docker-group user cannot read the secrets
+- Secrets readable by the `docker` group and by nobody else. Check **both**
+  directions — a `.env` nobody can read breaks deploys just as surely as one
+  everybody can read:
+
+  ```bash
+  getent passwd 1001   # expect empty; if it names a docker-group user, pick another uid
+  sudo -u '#1001'  test -r /opt/reborn-cloud/traefik/.env \
+    && echo "FAIL: readable by a non-docker user" || echo "OK: not readable"
+  sudo -u bluemke test -r /opt/reborn-cloud/traefik/.env \
+    && echo "OK: docker group can read" || echo "FAIL: deploys will break"
+  ```
+
+  `test` prints nothing and only sets an exit code, so without the `&&`/`||` the
+  command is silent whatever the answer and tells you nothing.
 
 Once verified, delete the safety tarball, or keep it until the real backup runs
 and is checked. Do not leave it indefinitely: it is an unencrypted copy of every

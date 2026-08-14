@@ -30,3 +30,8 @@ server-state-*.txt
 
 # Generated from traefik.yml.template by `make render`
 traefik/traefik.yml
+
+# Archives — interim secret bundles, pre-move safety tarballs, etc.
+# Never commit these: they contain plaintext .env files and acme.json.
+*.tar.gz
+*.tar.gz.gpg

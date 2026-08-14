@@ -164,9 +164,11 @@ Traefik v3.6 rather than assumed:
 So the `postrotate` hook is load-bearing, and `copytruncate` — which has a
 data-loss window between copy and truncate — is not needed.
 
-`su bluemke bluemke` is required because `logs/` is group-writable and not owned
-by root; logrotate refuses to rotate such a directory without it. The postrotate
-hook needs Docker access, which `bluemke` already has via the `docker` group.
+`su root docker` is required because `logs/` is group-writable and not owned by
+root; logrotate refuses to rotate such a directory without it. The postrotate
+hook (`docker kill -s USR1 traefik`) needs Docker access, which the `docker`
+group provides. (Before the relocation this was `su bluemke bluemke`; the tree
+is now owned `root:docker` — see [runbook-relocate.md](runbook-relocate.md).)
 
 **Install once** (host configuration — `make deploy` does not apply it):
 
@@ -214,3 +216,65 @@ either lowering the log level or adding `logging.options.max-size` /
 `max-file` to the compose file — both change the resolved config and therefore
 recreate the Traefik container, so it needs a deliberate maintenance window
 rather than being folded in here.
+
+---
+
+## 7. Backups have no alerting — `accepted risk`
+
+The nightly Borg backup ([docs/runbook-backup.md](runbook-backup.md)) has no
+notification channel. A backup that stops running looks identical to one that is
+working, and the discovery event is a restore that cannot happen.
+
+Accepted knowingly: there is no mail server available yet. The mitigations in
+place are pull, not push, so someone has to choose to look:
+
+- `make backup-status` fails if the newest archive is older than 48h. Run it
+  monthly at minimum; it is also the exact check a future dead-man's switch will
+  call.
+- The quarterly restore drill in the runbook would surface a long-dead backup.
+
+**How to close it** is written up in the runbook's "Closing the alerting gap":
+msmtp plus a templated `notify-email@.service`, driven by systemd `OnFailure=`.
+The non-obvious part — and the reason it is documented rather than left to
+memory — is that `OnFailure=` alone is not a dead-man's switch: it fires only
+when the unit runs and fails. A second daily timer running
+`reborn-backup --status` with the same drop-in converts it into one, because a
+stale archive fails the check whatever the cause, including the backup timer
+never having fired.
+
+---
+
+## 8. Backups have a single failure domain — `accepted risk`
+
+The offsite backup is one Hetzner Storage Box. Its snapshots
+([Hetzner docs](https://docs.hetzner.com/storage/storage-box/snapshots)) live on
+the *same* box and are not immutable, so they are not a second copy. What is and
+is not covered:
+
+- **Covered:** the server's Borg credential being misused to delete archives
+  (ransomware, `borg delete` error). The Borg SSH channel cannot reach the
+  `/.zfs` snapshot tree, which is Console/API-managed only.
+- **Not covered:** loss or accidental deletion of the Storage Box, or compromise
+  of the Hetzner **account** — either takes the archives and all snapshots at
+  once.
+
+In 3-2-1 terms the design has two copies (production + repo) in two places, and
+snapshots are not a genuine third. Accepted for now: this is the first working
+backup for a two-admin research server, and a single well-run offsite target is a
+large step up from none.
+
+**How to close it**, in rough order of effort: a second Borg target on a
+different provider/box (a real third copy in a second failure domain); or move
+the offsite target to a provider with server-enforced append-only and retention
+locks (rsync.net, BorgBase) so the server genuinely cannot delete history; or
+pull-based replication so the server never holds credentials that can destroy the
+second copy. None built today.
+
+Two operational interactions with snapshots, detailed in the runbook, that are
+easy to miss:
+
+- **Snapshot rollback is destructive** — restoring the box to a snapshot deletes
+  every newer archive and snapshot. Prefer restoring individual archives.
+- **Snapshots pin "pruned" data** until they expire, so real retention is the
+  longer of the Borg window and the snapshot window. Keep snapshot retention
+  ≤ the six-month Borg window, or the GDPR retention claim is fiction.

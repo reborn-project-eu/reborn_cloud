@@ -42,17 +42,19 @@ its output is a file full of live user passwords sitting in the working tree.
 ## Backup
 
 Because secrets are outside version control, restoring this repository is not
-enough to restore the service. Back up separately and encrypted:
+enough to restore the service. The nightly Borg backup covers them — every
+`<stack>/.env` and `traefik/letsencrypt/acme.json` are in each archive. See
+[runbook-backup.md](runbook-backup.md).
 
-- every `<stack>/.env`
-- `traefik/letsencrypt/acme.json`
+One secret is deliberately **not** in that backup: the Borg repository
+passphrase in `/etc/reborn-backup.env`. Backing it up inside the repository it
+unlocks would be pointless. It must live off this machine — the password
+manager — or the archives are undecryptable. The runbook makes this its own
+install step.
 
-Without these, a rebuild produces empty stacks with no certificates and no
-database access.
-
-> This is the weak point of the server-only approach and the reason to revisit
-> SOPS+age later: it puts the burden of not losing the secrets on a manual
-> backup rather than on the repository.
+> The server-only approach puts the burden of not losing the secrets on the
+> backup rather than the repository, and creates the passphrase chicken-and-egg
+> above. That is the reason to revisit SOPS+age later.
 
 ## Rotation
 

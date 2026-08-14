@@ -4,7 +4,10 @@
 
 STACKS ?= traefik timescaledb nextcloud
 
-.PHONY: help validate render deploy status drift rollback
+.PHONY: help validate render deploy status drift rollback \
+        backup backup-status backup-list backup-check
+
+BACKUP := /usr/local/sbin/reborn-backup
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sed -e 's/:.*## /\t/'
@@ -56,6 +59,20 @@ drift: ## Fail if anything was edited directly on the server
 	@test -z "$$(git status --porcelain)" \
 	  || { echo "DRIFT: the checkout has uncommitted changes:"; git status --short; exit 1; }
 	@echo "no drift"
+
+# The backup runs as root and reads a root-only config, so these shell out to
+# the installed copy rather than reimplementing anything here.
+backup: ## Run a backup now (server only)
+	sudo $(BACKUP) --backup
+
+backup-status: ## Fail if the newest archive is older than 48h
+	@sudo $(BACKUP) --status
+
+backup-list: ## List archives
+	@sudo $(BACKUP) --list
+
+backup-check: ## Verify repository integrity (borg check --verify-data, slow)
+	sudo $(BACKUP) --check
 
 rollback: ## Roll back to a tag: make rollback TAG=deployed-2026-08-10
 	@test -n "$(TAG)" || { echo "usage: make rollback TAG=<tag>"; exit 1; }

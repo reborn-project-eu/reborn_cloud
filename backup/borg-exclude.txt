@@ -1,0 +1,17 @@
+# Excluded from the nightly archive: regenerable, and large enough to matter.
+#
+# `sh:` patterns are used deliberately. Borg's default `fm:` (fnmatch) style
+# lets `*` cross path separators, which would over-match; in `sh:` style `*`
+# stops at `/` and `**` is explicit.
+#
+# Everything else under the Nextcloud data directory is kept, including
+# files_trashbin - that is user data someone may ask for back.
+
+# Thumbnails. Rebuild with: occ preview:generate-all
+sh:/var/lib/docker/volumes/nextcloud_nextcloud/_data/data/appdata_*/preview
+
+# Per-user scratch space.
+sh:/var/lib/docker/volumes/nextcloud_nextcloud/_data/data/*/cache
+
+# Partial chunked uploads. Restoring these resumes nothing; the client retries.
+sh:/var/lib/docker/volumes/nextcloud_nextcloud/_data/data/*/uploads
