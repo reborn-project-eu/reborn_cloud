@@ -35,3 +35,11 @@ traefik/traefik.yml
 # Never commit these: they contain plaintext .env files and acme.json.
 *.tar.gz
 *.tar.gz.gpg
+
+# MQTT server key/cert and CA. Same class as acme.json: unrecoverable if lost,
+# damaging if leaked. Kept on the server only and covered by the backup.
+mosquitto/certs/*
+!mosquitto/certs/.gitkeep
+*.pem
+*.key
+*.crt

@@ -11,6 +11,7 @@ that runs there. Nothing is configured by hand on the server.
 | `traefik` | [traefik](traefik) | TLS termination, HTTP→HTTPS redirect, Let's Encrypt, routing | ports 80, 443 |
 | `nextcloud` | [nextcloud](nextcloud) | Nextcloud + its PostgreSQL | via Traefik, `cloud.reborn-project.eu` |
 | `timescaledb` | [timescaledb](timescaledb) | PostgreSQL + TimescaleDB for research data | none — `db-backend` internal, admin via `docker exec` |
+| `mosquitto` | [mosquitto](mosquitto) | MQTT broker for BMS telemetry, mutual-TLS only | port 8883, intentionally public |
 
 Traefik reaches the Docker API through `tecnativa/docker-socket-proxy` in
 read-only, containers-only mode rather than mounting the socket directly.
@@ -34,6 +35,10 @@ docker network create --internal db-backend
   exfiltrate.
 - `docker-internal` (nextcloud) and `socket_net` (traefik) — `internal: true`,
   created by their own compose files.
+
+`mosquitto` uses no declared network: it needs inbound from the internet, and a
+container on an internal network cannot publish a port. The future MQTT→database
+bridge is what will span `mosquitto_default` and `db-backend`.
 
 ## Deploying
 
@@ -81,6 +86,10 @@ host-level automation exists:
   symlink: logrotate ignores configs writable by group or others. Re-run the
   install after editing. Rationale in
   [docs/known-issues.md](docs/known-issues.md) issue 6.
+- [mosquitto/certs/](mosquitto) — MQTT CA and broker key. Generated out of
+  band, kept on the server only, and included in the backup. The **CA private
+  key should not live on this server at all**; see
+  [docs/runbook-mosquitto.md](docs/runbook-mosquitto.md).
 - [backup/](backup/) — nightly Borg backup to a Hetzner Storage Box. The script
   and systemd units are installed as root-owned copies; the passphrase lives in
   `/etc/reborn-backup.env`, not in git. Full procedure, restore steps and the

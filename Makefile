@@ -2,7 +2,7 @@
 # `deploy` and `rollback` are meant to run ON the server, inside this checkout.
 # Read docs/runbook-deploy.md before using this for the first time.
 
-STACKS ?= traefik timescaledb nextcloud
+STACKS ?= traefik timescaledb nextcloud mosquitto
 
 .PHONY: help validate render deploy status drift rollback \
         backup backup-status backup-list backup-check
@@ -14,12 +14,13 @@ help: ## Show this help
 
 # Stacks that declare `env_file:` need a .env to exist even just to parse, so
 # stub one from .env-example when it is missing (i.e. anywhere but the server)
-# and remove it again on the way out.
+# and remove it again on the way out. Stacks with no .env-example at all (e.g.
+# mosquitto, whose secrets are certificate files) are skipped.
 validate: ## Check every stack's compose file parses (safe to run anywhere)
 	@rc=0; created=""; \
 	trap 'for f in $$created; do rm -f "$$f"; done' EXIT; \
 	for s in $(STACKS); do \
-	  if [ ! -f $$s/.env ]; then \
+	  if [ ! -f $$s/.env ] && [ -f $$s/.env-example ]; then \
 	    cp $$s/.env-example $$s/.env; \
 	    created="$$created $$s/.env"; \
 	  fi; \

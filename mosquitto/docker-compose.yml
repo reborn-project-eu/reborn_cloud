@@ -1,0 +1,43 @@
+services:
+  mosquitto:
+    # Major-line tag, matching this repo's existing convention for traefik and
+    # postgres. Exact version/digest pinning is known-issue 2.
+    image: eclipse-mosquitto:2
+    container_name: mosquitto
+    restart: unless-stopped
+
+    # Deliberately published on all interfaces: BMS devices connect from outside.
+    # Unlike the database, exposure is the point. Authentication is mutual TLS -
+    # there is no anonymous or password path - so an open port is not an open
+    # broker. Restricting the source range is a job for the host firewall in the
+    # later hardening phase.
+    ports:
+      - "8883:8883"
+
+    volumes:
+      # Mount the FILE, not the directory: the image ships defaults in
+      # /mosquitto/config, and a directory mount would mask them.
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      # Server key/cert and the CA. Not in git - see docs/runbook-mosquitto.md.
+      - ./certs:/mosquitto/certs:ro
+      # Retained messages, subscriptions and queued QoS>0 messages.
+      - mosquitto_data:/mosquitto/data
+
+    # No healthcheck. Every listener requires a client certificate, so a probe
+    # would need either its own certificate or a second unauthenticated listener
+    # - both worse than having no healthcheck. `restart: unless-stopped` covers
+    # a crashing broker; a wedged one is caught by the ingest going quiet.
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  mosquitto_data:
+
+# No explicit network. The broker only needs inbound from the internet, and it
+# must NOT go on `db-backend`: that network is internal, and Docker refuses to
+# publish a port for a container on an internal network. The future MQTT->DB
+# bridge is what spans both, joining `mosquitto_default` and `db-backend`.

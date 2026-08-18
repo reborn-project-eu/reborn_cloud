@@ -31,6 +31,9 @@ NEXTCLOUD_APP=nextcloud-app
 NEXTCLOUD_DB=nextcloud-db
 TIMESCALE_DB=timescaledb_server
 NEXTCLOUD_VOLUME=/var/lib/docker/volumes/nextcloud_nextcloud/_data
+# MQTT CA and server key. Not in git, and losing the CA means re-issuing a
+# certificate for every device.
+MQTT_CERTS="$STACK_DIR/mosquitto/certs"
 
 MAX_AGE_H=48
 KEEP_DAILY=14
@@ -179,13 +182,20 @@ cmd_backup() {
     dump_db "$TIMESCALE_DB" timescaledb postgres
     write_manifest
 
+    # Paths that exist only once a given stack is deployed. borg fails on a
+    # missing path, so include them conditionally rather than letting the whole
+    # backup break on a server where that stack is not up yet.
+    local -a optional=()
+    [ -d "$MQTT_CERTS" ] && optional+=("$MQTT_CERTS")
+
     log "creating archive"
     borg create --stats --compression zstd,3 --exclude-from "$EXCLUDES" \
         "::${ARCHIVE_PREFIX}-{now:%Y-%m-%dT%H:%M:%S}" \
         "$STAGING" \
         "$NEXTCLOUD_VOLUME" \
         "$STACK_DIR"/*/.env \
-        "$STACK_DIR/traefik/letsencrypt/acme.json"
+        "$STACK_DIR/traefik/letsencrypt/acme.json" \
+        "${optional[@]}"
 
     # Maintenance mode ends here: prune and compact touch only the repository.
     occ maintenance:mode --off

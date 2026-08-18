@@ -34,6 +34,11 @@ leaked:
 - `traefik/letsencrypt/acme.json` — the Let's Encrypt **account private
   key** plus all issued certificates. Mode `600`. Losing it means re-issuing
   every certificate; leaking it means someone else can act as your ACME account.
+- `mosquitto/certs/` — the MQTT CA certificate and the broker's private key.
+  Losing the CA means re-issuing a certificate for every device. The CA's
+  *private* key should never be copied here in the first place: whoever holds it
+  can mint a certificate for any device. See
+  [runbook-mosquitto.md](runbook-mosquitto.md).
 The Nextcloud user-provisioning script that generated plaintext passwords into
 `passwords_output.csv` is no longer in this repo, and its `.gitignore` rules
 were removed with it. If it returns, restore those rules **before** running it —
