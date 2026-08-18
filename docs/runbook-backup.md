@@ -74,7 +74,7 @@ Why dedicated and not your personal key:
   your home directory; using it would re-couple the backup to your account —
   the coupling the `/opt` relocation removed.
 - **Revocable in isolation.** Compromise or decommission the server and you
-  delete one key from one sub-account, affecting nothing else you own.
+  delete one key from the Storage Box, affecting nothing else you own.
 
 Give Hetzner the **public** half only (`id_borg.pub`), never the private key.
 `ssh-keygen`'s default output is OpenSSH format, which is what Hetzner needs.
@@ -84,11 +84,16 @@ Give Hetzner the **public** half only (`id_borg.pub`), never the private key.
 Order a BX31 in **FSN1** — a different country and datacentre from the HEL1
 server, so a site incident cannot take out both.
 
-- Create a **sub-account** with its home directory set to `/home/backups`. The
-  repository path is appended to this, so the repo ends up at
-  `/home/backups/reborn-cloud` — see `BORG_REPO` below.
-- Paste the **`id_borg.pub`** from step 1 in **OpenSSH format**; Hetzner rejects
-  RFC4716. (Already created the box? Add the key via its SSH-keys panel instead.)
+- Use the **main account**, not a sub-account. Hetzner sub-accounts are jailed
+  (their `/home` is a separate chrooted location, so a repo created under one is
+  invisible to the main account), and their SSH keys can't be dropped in over
+  SFTP. On a box dedicated to this one backup a sub-account also buys no
+  isolation. The main account's home is `/home`, so the repo lands at
+  `/home/reborn-cloud` — see `BORG_REPO` below.
+- Paste **`id_borg.pub`** from step 1 into the main account's **SSH-keys** panel,
+  in **OpenSSH format**; Hetzner rejects RFC4716. A later password prompt means
+  the key isn't installed for the account you're connecting as — keys are
+  per-account.
 - Enable **SSH support** — that is what opens port 23. Port 22 is always on but
   offers only SCP/SFTP and will not serve Borg.
 - Disable Samba/CIFS, WebDAV, FTP and HTTPS. None are needed.
@@ -124,7 +129,7 @@ copy the design still lacks.
 **External Reachability** — turn it off, then test from the server:
 
 ```bash
-ssh -p 23 uXXXXXX-subN@uXXXXXX.your-storagebox.de
+ssh -p 23 uXXXXXX@uXXXXXX.your-storagebox.de
 ```
 
 Hetzner's documentation does not say whether "internal" spans locations, so
@@ -200,12 +205,11 @@ fails to source, the culprit is almost always an unquoted value — see the quot
 note in [backup.env-example](../backup/backup.env-example).
 
 `BORG_REPO` looks like
-`ssh://u123456-sub1@u123456.your-storagebox.de:23/./reborn-cloud` — see the
-annotated example in [backup/backup.env-example](../backup/backup.env-example).
-The part that bites: the path after `/./` is **relative to the login home**, and
-a Hetzner sub-account's home is usually `/home` (confirm with
-`sftp -P 23 … ` then `pwd`). So `/./reborn-cloud` resolves to `/home/reborn-cloud`.
-A leading `//` would mean an absolute filesystem path instead. Two failure modes
+`ssh://u123456@u123456.your-storagebox.de:23/./reborn-cloud` — see the annotated
+example in [backup/backup.env-example](../backup/backup.env-example). The part
+that bites: the path after `/./` is **relative to the login home** (`/home` for
+the main account), so `/./reborn-cloud` resolves to `/home/reborn-cloud`. A
+leading `//` would mean an absolute filesystem path instead. Two failure modes
 seen in practice:
 
 - **`Invalid location format: ""`** — `BORG_REPO` is empty. The env line is

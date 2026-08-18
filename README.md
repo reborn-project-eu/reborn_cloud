@@ -10,18 +10,30 @@ that runs there. Nothing is configured by hand on the server.
 |---|---|---|---|
 | `traefik` | [traefik](traefik) | TLS termination, HTTP→HTTPS redirect, Let's Encrypt, routing | ports 80, 443 |
 | `nextcloud` | [nextcloud](nextcloud) | Nextcloud + its PostgreSQL | via Traefik, `cloud.reborn-project.eu` |
-| `timescaledb` | [timescaledb](timescaledb) | PostgreSQL + TimescaleDB for research data | `127.0.0.1:5432` only |
+| `timescaledb` | [timescaledb](timescaledb) | PostgreSQL + TimescaleDB for research data | none — `db-backend` internal, admin via `docker exec` |
 
 Traefik reaches the Docker API through `tecnativa/docker-socket-proxy` in
 read-only, containers-only mode rather than mounting the socket directly.
 
 ## Networks
 
-- `web` — **external**, shared by Traefik and anything it routes to. Not created
-  by any compose file. On a rebuild-from-scratch it must exist first:
-  `docker network create web`
+Two **external** networks are shared across stacks and are not created by any
+compose file. On a rebuild-from-scratch they must exist first:
+
+```bash
+docker network create web
+docker network create --internal db-backend
+```
+
+- `web` — Traefik and anything it routes to.
+- `db-backend` — **internal** (no internet egress), for the database and the
+  research stack (PostgREST/GoTrue) that will join it. TimescaleDB has no
+  published port: an internal network blocks port publishing, and admin access
+  is `docker exec -it timescaledb_server psql`. Inbound from the internet is
+  therefore impossible; egress is blocked too, so a compromised DB cannot
+  exfiltrate.
 - `docker-internal` (nextcloud) and `socket_net` (traefik) — `internal: true`,
-  no route to the internet.
+  created by their own compose files.
 
 ## Deploying
 

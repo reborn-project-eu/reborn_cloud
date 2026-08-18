@@ -67,6 +67,17 @@ Deploy the primary time-series database with strict network isolation and config
 - Run: `nc -zv <public_ip> 5432`. It MUST fail (Connection refused).
 - Run: `nc -zv 127.0.0.1 5432`. It MUST succeed.
 
+> **Superseded — see [docs/known-issues.md](docs/known-issues.md) issue 3.**
+> The last check no longer holds. Docker refuses to publish a port for a
+> container on an `internal` network, so "internal, no internet access" and
+> `127.0.0.1:5432` are mutually exclusive (verified). The internal network was
+> chosen; TimescaleDB therefore has **no published port** and both `nc` checks
+> now fail by design. Admin access is `docker exec -it timescaledb_server psql`.
+> The `timescaledb:5432` URIs in Phases 2–3 below remain correct — that is
+> container-to-container on the shared network, which is unaffected.
+> The role SQL below is also superseded: see
+> [docs/database-roles.md](docs/database-roles.md).
+
 ---
 
 ## Phase 2: Identity & Authentication (GoTrue)

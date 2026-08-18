@@ -1,14 +1,60 @@
 services:
   timescaledb:
-    image: timescale/timescaledb:latest-pg15
+    # Pinned to the version running on the server (TimescaleDB extension 2.28.3
+    # on PG15). Unpinned `latest-pg15` can cross a TimescaleDB or PostgreSQL
+    # major on any pull, and neither is downgradable. Digest pin: known-issue 2.
+    image: timescale/timescaledb:2.28.3-pg15
     container_name: timescaledb_server
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    ports:
-      - "127.0.0.1:5432:5432"
     volumes:
       - timescaledb_data:/var/lib/postgresql/data
+    networks:
+      - db-backend
+
+    # `$$` escapes Compose interpolation so the container's shell expands these
+    # at runtime; the postgres entrypoint leaves POSTGRES_USER unset when it
+    # defaults to "postgres", hence the fallbacks.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-postgres}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+    # Docker's default is 10s from SIGTERM to SIGKILL. A killed PostgreSQL comes
+    # back needing crash recovery; give it room to shut down cleanly instead.
+    stop_grace_period: 1m
+
+    # json-file has no size limit by default (known-issue 6).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   timescaledb_data:
+
+networks:
+  # `external` and `internal` are unrelated settings that unfortunately sound
+  # alike:
+  #   external: true  - Compose does not create or manage this network; it must
+  #                     already exist. Needed because the network is SHARED with
+  #                     the later PostgREST/GoTrue stacks. Same as `web`.
+  #   --internal      - a property of the network itself: no gateway, no
+  #                     internet. Set at creation time, NOT in this file.
+  #
+  # Create once, and do not omit --internal:
+  #   docker network create --internal db-backend
+  #
+  # Compose cannot verify this. A network created without --internal works just
+  # as well here, the stack starts normally, and the database silently regains
+  # internet egress with nothing in this repo changing. Check it explicitly:
+  #   docker network inspect -f '{{.Internal}}' db-backend   # must be true
+  #
+  # Consequence of internal: no published port is possible (Docker refuses), so
+  # admin access is `docker exec -it timescaledb_server psql`.
+  db-backend:
+    external: true

@@ -54,26 +54,75 @@ from the server inventory.
 
 ---
 
-## 3. `timescaledb` stack does not match its own plan — `open`
+## 3. `timescaledb` stack hardening — `built, needs server apply`
 
-[timescaledb/docker-compose.yml](../timescaledb/docker-compose.yml)
-is a first draft. Against Phase 1 of
-[research_infrastructure_implementation_plan.md](../research_infrastructure_implementation_plan.md)
-it is missing:
+Hardening only. **No roles**: they are undecided and are being designed with the
+project partner in [database-roles.md](database-roles.md). Nothing is mounted
+into `/docker-entrypoint-initdb.d`, so there are no init scripts and **no volume
+rebuild is required** — this is an ordinary container recreate that preserves the
+data directory.
 
-- the `db-backend` internal network — the container currently sits on the
-  default bridge with a route to the internet
-- the `init-db/` mount for `/docker-entrypoint-initdb.d`, which creates the
-  `authenticator`, `web_anon`, `authenticated` and `gotrue_admin` roles
+- **`db-backend` network** — external and `internal: true`
+  (`docker network create --internal db-backend`), so the database has no
+  internet egress. It was on the default bridge with a route out.
+- **No published port.** Docker refuses to publish a port for a container on an
+  internal network (verified), so "internal, no internet access" and
+  `127.0.0.1:5432` are mutually exclusive. Admin access is
+  `docker exec -it timescaledb_server psql`; the backup uses `docker exec
+  pg_dump`; application access is container-to-container on `db-backend`. None
+  are affected.
+- **Image pinned** to `timescale/timescaledb:2.28.3-pg15`, matching the
+  extension version reported by the server (`2.28.3`). Unpinned `latest-pg15`
+  can cross a TimescaleDB or PostgreSQL major on any pull, and neither is
+  downgradable. Staying on non-HA, which is sufficient for a single node. Digest
+  pinning remains issue 2.
+- **Healthcheck** (`pg_isready`, 60s start period), **`stop_grace_period: 1m`**
+  so PostgreSQL shuts down cleanly rather than being SIGKILLed into crash
+  recovery, and **json-file log limits** (10m x 3, part of issue 6). Traefik and
+  Nextcloud still need their own maintenance window for the log limits.
 
-The init-script gap has a deadline attached: `/docker-entrypoint-initdb.d` only
-runs when the data directory is **empty**. The database is empty today, so the
-mount can still be added for free. Once it holds data, those roles have to be
-created by hand and the repo stops describing how the database was built.
+> **When roles are added later, mount the init script as a FILE, not the
+> directory.** `timescale/timescaledb` ships its own
+> `000_install_timescaledb.sh` (which runs `CREATE EXTENSION timescaledb`) and
+> `001_timescaledb_tune.sh` in `/docker-entrypoint-initdb.d`. Bind-mounting a
+> directory over that path masks both and yields a plain PostgreSQL with no
+> TimescaleDB extension and no tuning — while starting cleanly and reporting
+> healthy, so the container gives no hint anything is wrong. Mount
+> `./init-db/xx-name.sh` to a single path inside the directory instead, with a
+> prefix sorting after `000_`/`001_`.
 
-The plan also specifies `timescale/timescaledb-ha:pg15-latest` while the compose
-file uses `timescale/timescaledb:latest-pg15` — a different image, not just a
-different tag. Decide which is intended.
+### Server apply
+
+```bash
+docker network create --internal db-backend
+docker network inspect -f '{{.Internal}}' db-backend    # MUST print true
+cd /opt/reborn-cloud && make deploy
+```
+
+The network must exist first or the stack will not come up, and **`--internal`
+is not optional**. `external: true` in the compose file only means "Compose does
+not manage this network"; the isolation itself is a property set when the
+network is created. Omit `--internal` and everything still starts, the stack
+looks correct, `make drift` stays clean — and the database quietly has internet
+egress again. That guarantee lives outside the repo, so it has to be checked
+rather than assumed.
+
+Then verify — note that a healthy container is not sufficient evidence on its
+own:
+
+```bash
+# extension present and functional
+docker exec timescaledb_server psql -U postgres -tAc \
+  "select extname, extversion from pg_extension where extname='timescaledb'"
+docker exec timescaledb_server psql -U postgres -c \
+  "create table _smoke(t timestamptz not null); select create_hypertable('_smoke','t'); drop table _smoke;"
+# no internet egress
+docker exec timescaledb_server sh -c 'timeout 5 wget -q -O- https://example.com' && echo BAD || echo "egress blocked"
+# no published port
+docker inspect -f '{{.HostConfig.PortBindings}}' timescaledb_server   # expect map[]
+# backup still works through docker exec
+sudo /usr/local/sbin/reborn-backup --backup
+```
 
 ---
 
