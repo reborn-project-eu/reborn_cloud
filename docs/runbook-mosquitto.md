@@ -48,26 +48,51 @@ apt update && apt install easy-rsa
 # the broker certificate, and one certificate per device
 ```
 
-Copy to the server, and make them readable by the broker (uid 1883 inside the
-container) without being world-readable:
+Copy them to the server, then set ownership. The broker drops privileges to the
+`mosquitto` user — **uid/gid 1883** inside the container — so root-owned `600`
+files, which is what a PKI tool or a plain `cp` as root produces, are unreadable
+to it:
 
 ```bash
-sudo install -o root -g root -m 644 ca.pem   /opt/reborn-cloud/mosquitto/certs/ca.pem
-sudo install -o root -g root -m 644 cert.pem /opt/reborn-cloud/mosquitto/certs/cert.pem
-sudo install -o root -g 1883   -m 640 key.pem /opt/reborn-cloud/mosquitto/certs/key.pem
+sudo chown root:1883 /opt/reborn-cloud/mosquitto/certs/*.pem
+sudo chmod 640       /opt/reborn-cloud/mosquitto/certs/*.pem
 ```
 
-If mosquitto cannot read `key.pem` it exits immediately at startup; check
-`docker logs mosquitto` before suspecting anything subtler.
+`640 root:1883` is readable by the broker and by nobody else. The CA and server
+certificates are public and would be harmless at `644`, but a uniform mode is
+one less thing to get wrong, and the private key must not be world-readable.
 
-### Revocation is not configured
+> **Re-apply this after every certificate change.** The repository tree is
+> setgid `root:docker`, so a file copied in later inherits group `docker`, not
+> `1883`, and the broker stops being able to read it. A cert rotation that
+> "worked" until the next restart is this.
 
-`crlfile` is commented out in [mosquitto.conf](../mosquitto/mosquitto.conf).
-Without a CRL, a stolen or decommissioned device certificate stays valid until
-it expires. That is acceptable while devices are few and physically controlled,
-but it is a gap to close before any device leaves your custody: generate a CRL,
-mount it, uncomment the line, and reload. Certificate lifetime is the only other
-lever — short lifetimes limit the damage but mean routine re-issuing.
+### Startup failure: `Unable to load CA certificates`
+
+```
+Error: Unable to load CA certificates. Check cafile "/mosquitto/certs/ca.pem".
+OpenSSL Error [0]: error:8000000D:system library::Permission denied
+```
+
+`Permission denied` here is a **file mode** problem, not a missing or malformed
+certificate — run the `chown`/`chmod` above. Mosquitto exits immediately and
+`restart: unless-stopped` puts it into a restart loop, so check
+`docker logs mosquitto` rather than assuming the container is merely slow to
+start. The same failure occurs if `crlfile` is enabled but `crl.pem` is absent
+or unreadable.
+
+### Revocation
+
+`crlfile /mosquitto/certs/crl.pem` is enabled in
+[mosquitto.conf](../mosquitto/mosquitto.conf), so `crl.pem` **must exist and be
+readable by uid 1883** — otherwise the broker refuses to start, with the same
+error as a missing CA.
+
+A CRL is not fire-and-forget: it has its own validity period, and an expired CRL
+makes mosquitto reject connections. Re-generate and redeploy it before it lapses,
+and reload the broker after revoking a device. Certificate lifetime is the
+complementary lever — shorter lifetimes limit the damage from a stolen device
+key but mean routine re-issuing.
 
 ## Deploy
 
