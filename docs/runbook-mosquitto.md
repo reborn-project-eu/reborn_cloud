@@ -67,6 +67,35 @@ one less thing to get wrong, and the private key must not be world-readable.
 > `1883`, and the broker stops being able to read it. A cert rotation that
 > "worked" until the next restart is this.
 
+### Reading the logs: rejected strangers are normal
+
+A port open to the internet is found and probed within hours. Entries like these
+are **internet background noise, and evidence the broker is working**:
+
+```
+New connection from <ip>:53806 on port 8883.
+OpenSSL Error ...: peer did not return a certificate
+Client <ip> disconnected: Protocol error.
+```
+
+- `peer did not return a certificate` — someone connected without a client
+  certificate and was refused. This is `require_certificate true` doing its job.
+- `unsupported protocol` / `version too low` — the caller offered an obsolete TLS
+  version and the broker refused. These describe **the caller's** offer, not a
+  fault in this configuration.
+
+Check the source before concluding anything: `getent hosts <ip>`. Research
+scanners identify themselves in reverse DNS (`*.censys-scanner.com`,
+`*.shadowserver.org`, `*.shodan.io`) and are not an attack.
+
+What would be worth investigating: a connection that is **accepted** without a
+certificate you issued, repeated attempts from one address over hours rather than
+a short burst, or connection volume high enough to rotate the logs.
+
+Nothing here is a reason to close the port — mutual TLS is the control, and it is
+holding. A source-IP allowlist in the host firewall would silence the noise, but
+only once the BMS devices' addresses are known and stable.
+
 ### Startup failure: `Unable to load CA certificates`
 
 ```
@@ -81,18 +110,27 @@ certificate — run the `chown`/`chmod` above. Mosquitto exits immediately and
 start. The same failure occurs if `crlfile` is enabled but `crl.pem` is absent
 or unreadable.
 
-### Revocation
+### Revocation is not configured
 
-`crlfile /mosquitto/certs/crl.pem` is enabled in
-[mosquitto.conf](../mosquitto/mosquitto.conf), so `crl.pem` **must exist and be
-readable by uid 1883** — otherwise the broker refuses to start, with the same
-error as a missing CA.
+`crlfile` is commented out in [mosquitto.conf](../mosquitto/mosquitto.conf).
+Without a CRL, a stolen or decommissioned device certificate stays valid until it
+expires. Acceptable while devices are few and physically controlled; a gap to
+close before any device leaves your custody.
 
-A CRL is not fire-and-forget: it has its own validity period, and an expired CRL
-makes mosquitto reject connections. Re-generate and redeploy it before it lapses,
-and reload the broker after revoking a device. Certificate lifetime is the
-complementary lever — shorter lifetimes limit the damage from a stolen device
-key but mean routine re-issuing.
+To enable it: generate a CRL, place it at `mosquitto/certs/crl.pem` with the same
+`root:1883` / `640` ownership as the other files, uncomment the line, and
+restart. Two things to know before you do — both cause a broker that refuses to
+start or refuses connections:
+
+- If `crlfile` is set and `crl.pem` is missing or unreadable, mosquitto fails at
+  startup with the same error as a missing CA.
+- A CRL has its own validity period. An **expired** CRL makes mosquitto reject
+  clients, so it must be regenerated on a schedule, not only when revoking
+  something.
+
+Certificate lifetime is the complementary lever: shorter lifetimes limit the
+damage from a stolen device key without needing a CRL at all, at the cost of
+routine re-issuing.
 
 ## Deploy
 
@@ -108,28 +146,42 @@ belongs in the host-firewall work.
 
 ## Verify
 
-A running container proves very little here; the interesting cases are the ones
-that must *fail*.
+[scripts/mqtt-test.sh](../scripts/mqtt-test.sh) does both checks that matter:
 
 ```bash
-# 1. broker came up and is listening
-docker logs mosquitto | tail -20          # expect "mosquitto version 2.x running"
-docker exec mosquitto sh -c 'netstat -lnt 2>/dev/null || ss -lnt' | grep 8883
-
-# 2. anonymous connection is REFUSED (this must fail)
-docker exec mosquitto mosquitto_sub -h localhost -p 8883 -t '#' -C 1 \
-  && echo "BAD: anonymous accepted" || echo "good: refused"
-
-# 3. a valid client certificate works (run from a machine holding one)
-mosquitto_sub -h <host> -p 8883 --cafile ca.pem \
-  --cert client.pem --key client.key -t 'test/#' -C 1
-
-# 4. publish/subscribe round trip with the demo client from the reference
+./scripts/mqtt-test.sh --host <broker-host> --certs /path/to/device-certs
 ```
 
-Check 2 matters most: if anonymous access succeeds, `require_certificate` or
-`allow_anonymous` is not doing what you think, and the broker is open to the
-internet.
+It expects `ca.pem`, `client.pem` and `client.key` in that directory (override
+with `--ca/--cert/--key`) and runs:
+
+1. **Round trip** — subscribe, publish with the client certificate, confirm the
+   exact message returns. Publishing alone is weak evidence; the round trip
+   proves the broker accepted *and* routed it.
+2. **Negative** — the same publish with **no** client certificate must fail.
+   This is the one that matters: if it succeeds, the broker is open to the
+   internet regardless of what `mosquitto.conf` says.
+
+It exits non-zero if either check fails, so it is usable as a smoke test after
+deploys and certificate rotations. It uses `mosquitto_pub`/`mosquitto_sub` if
+installed and otherwise runs them from the `eclipse-mosquitto` image, so the
+server needs nothing beyond Docker. It publishes only to a `test/` topic.
+
+Both failure modes were verified against a live broker: a client certificate
+signed by a different CA fails check 1, and a broker with
+`require_certificate false` fails check 2.
+
+**`--host` must match the broker certificate's CN/SAN.** TLS hostname
+verification happens before authentication, so connecting to `localhost` when
+the certificate names `mqtt.example.org` fails with a confusing error long
+before the client certificate is considered. `--insecure` skips that check for
+debugging; never use it to "fix" a real problem.
+
+Also worth a look after any change:
+
+```bash
+docker logs mosquitto | tail -20     # expect "mosquitto version 2.x running"
+```
 
 ## Backups
 
