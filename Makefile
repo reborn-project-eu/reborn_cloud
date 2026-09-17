@@ -4,7 +4,7 @@
 
 STACKS ?= traefik timescaledb nextcloud mosquitto
 
-.PHONY: help validate render deploy status drift rollback \
+.PHONY: help validate render deploy reconcile status drift rollback \
         backup backup-status backup-list backup-check
 
 BACKUP := /usr/local/sbin/reborn-backup
@@ -42,13 +42,19 @@ render: ## Generate traefik/traefik.yml from its template (server only)
 	  envsubst '$$LE_MAIL' < traefik/traefik.yml.template > traefik/traefik.yml
 	@echo "rendered traefik/traefik.yml"
 
+# make has already parsed this Makefile before `git pull` runs, so the rest of
+# the deploy goes through a fresh make that reads the version just pulled.
+# Otherwise a change to the steps below only takes effect one deploy later.
+deploy: ## Pull the repo, render config and reconcile the stacks (server only)
+	git pull --ff-only
+	$(MAKE) reconcile
+
 # Traefik reads traefik.yml only at startup, and `up -d` does not recreate a
 # container when a bind-mounted file's content changes, so restart Traefik
 # whenever render changed the file. Render only when traefik is deployed, and
 # restart straight after its own `up -d`, so a change is never rendered without
 # the restart that applies it.
-deploy: ## Pull the repo, render config and reconcile the stacks (server only)
-	git pull --ff-only
+reconcile:
 	@for s in $(STACKS); do \
 	  echo "--- $$s"; \
 	  if [ $$s = traefik ]; then \
