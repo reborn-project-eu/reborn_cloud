@@ -3,7 +3,8 @@
 ## When a deploy goes wrong
 
 ```bash
-git tag --list 'deployed-*'          # find the last known good state
+git fetch --tags                     # tags are created off the server
+git tag --list 'deployed-*' 'adopted-*' --sort=creatordate   # last known good is at the bottom
 make rollback TAG=deployed-2026-08-10
 make status
 ```

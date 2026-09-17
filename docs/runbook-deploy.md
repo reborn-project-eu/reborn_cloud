@@ -11,10 +11,33 @@
    make deploy
    make status
    ```
-5. Tag the result once it is confirmed healthy:
+5. Once it is confirmed healthy, tag what is running. On the server:
    ```bash
-   git tag deployed-$(date +%F) && git push --tags
+   git log -1 --oneline   # the commit to tag
+   make drift             # "no drift": the checkout is exactly that commit
    ```
+   Then **on your machine**, because the server only pulls and should not hold
+   write access to the repo:
+   ```bash
+   git fetch
+   git tag -a deployed-YYYY-MM-DD <commit> -m "<what this deploy changed>"
+   git push origin deployed-YYYY-MM-DD
+   ```
+   - Tag the hash from the server, not your local `HEAD`, which may be ahead.
+   - Push the one tag, not `--tags`, which pushes every local tag.
+   - A second deploy on the same day gets a suffix: `deployed-YYYY-MM-DD-2`.
+
+To see what the server runs:
+
+```bash
+git -C /opt/reborn-cloud describe --tags --match 'deployed-*' --match 'adopted-*'
+```
+
+A bare tag name means the server is exactly on it. Output ending in
+`-<n>-g<hash>` means the server runs commit `<hash>`, `n` untagged commits past
+that tag. The server receives new tags
+on its next `git pull`. A tag pins the repo version only — not floating image
+tags or `.env` values.
 
 `make drift` first is not ceremony. If someone edited a file on the server,
 `git pull --ff-only` will either fail or silently bury their change; you want to
