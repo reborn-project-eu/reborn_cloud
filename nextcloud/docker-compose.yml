@@ -45,10 +45,6 @@ services:
         - "traefik.http.middlewares.nextcloud-secure-headers.headers.permissionsPolicy=camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
 
         - "traefik.http.routers.nextcloud.middlewares=nextcloud-secure-headers"
-
-        # Buffering middleware to handle large file uploads (0 = unlimited)
-        - "traefik.http.middlewares.nextcloud-buffering.buffering.maxRequestBodyBytes=0"
-        - "traefik.http.middlewares.nextcloud-buffering.buffering.memRequestBodyBytes=52428800" # 50MB in memory, rest to disk
         
   
 networks:

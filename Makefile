@@ -42,12 +42,24 @@ render: ## Generate traefik/traefik.yml from its template (server only)
 	  envsubst '$$LE_MAIL' < traefik/traefik.yml.template > traefik/traefik.yml
 	@echo "rendered traefik/traefik.yml"
 
+# Traefik reads traefik.yml only at startup, and `up -d` does not recreate a
+# container when a bind-mounted file's content changes, so restart Traefik
+# whenever render changed the file. Render only when traefik is deployed, and
+# restart straight after its own `up -d`, so a change is never rendered without
+# the restart that applies it.
 deploy: ## Pull the repo, render config and reconcile the stacks (server only)
 	git pull --ff-only
-	$(MAKE) render
 	@for s in $(STACKS); do \
 	  echo "--- $$s"; \
+	  if [ $$s = traefik ]; then \
+	    before=$$(sha256sum traefik/traefik.yml 2>/dev/null); \
+	    $(MAKE) render || exit 1; \
+	  fi; \
 	  docker compose -f $$s/docker-compose.yml up -d || exit 1; \
+	  if [ $$s = traefik ] && [ "$$before" != "$$(sha256sum traefik/traefik.yml)" ]; then \
+	    echo "traefik.yml changed, restarting traefik"; \
+	    docker compose -f traefik/docker-compose.yml restart traefik || exit 1; \
+	  fi; \
 	done
 
 status: ## Show container status per stack

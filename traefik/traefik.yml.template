@@ -16,8 +16,11 @@ entryPoints:
     address: ":443"
     transport:
       respondingTimeouts:
+        # Covers the whole request body. The 60s default cuts off slow Nextcloud
+        # chunk uploads; 1h lets a 100 MiB chunk through at ~29 KiB/s.
         readTimeout: 3600s
-        writeTimeout: 3600s
+        # Covers the whole response too, so any limit here cuts off long downloads.
+        writeTimeout: 0s
         idleTimeout: 60s
 
 providers:
