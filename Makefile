@@ -4,7 +4,7 @@
 
 STACKS ?= traefik timescaledb nextcloud mosquitto
 
-.PHONY: help validate render deploy reconcile status drift rollback \
+.PHONY: help validate render deploy reconcile status drift rollback db-migrate \
         backup backup-status backup-list backup-check
 
 BACKUP := /usr/local/sbin/reborn-backup
@@ -78,6 +78,10 @@ drift: ## Fail if anything was edited directly on the server
 	@test -z "$$(git status --porcelain)" \
 	  || { echo "DRIFT: the checkout has uncommitted changes:"; git status --short; exit 1; }
 	@echo "no drift"
+
+# Deliberately not part of `deploy`: a schema change is applied on purpose.
+db-migrate: ## Apply new TimescaleDB migrations (server only)
+	docker exec timescaledb_server /migrations/migrate.sh
 
 # The backup runs as root and reads a root-only config, so these shell out to
 # the installed copy rather than reimplementing anything here.

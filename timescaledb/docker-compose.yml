@@ -1,15 +1,23 @@
 services:
   timescaledb:
-    # Pinned to the version running on the server (TimescaleDB extension 2.28.3
-    # on PG15). Unpinned `latest-pg15` can cross a TimescaleDB or PostgreSQL
-    # major on any pull, and neither is downgradable. Digest pin: known-issue 2.
-    image: timescale/timescaledb:2.28.3-pg15
+    # Pinned. An unpinned tag can cross a TimescaleDB or PostgreSQL major on
+    # any pull, and neither is downgradable. Digest pin: known-issue 2.
+    image: timescale/timescaledb:2.28.3-pg17
     container_name: timescaledb_server
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      AUTHENTICATOR_PASSWORD: ${AUTHENTICATOR_PASSWORD}
+      SUPABASE_AUTH_ADMIN_PASSWORD: ${SUPABASE_AUTH_ADMIN_PASSWORD}
     volumes:
       - timescaledb_data:/var/lib/postgresql/data
+      # Migrations, applied by `make db-migrate`. A directory mount, so files
+      # pulled by git are visible without recreating the container.
+      - ./migrations:/migrations:ro
+      # The same runner, run once on an empty data directory. Mounted as a
+      # FILE: a directory mounted over initdb.d would hide the image's own
+      # scripts, leaving a PostgreSQL without TimescaleDB (known-issue 3).
+      - ./migrations/migrate.sh:/docker-entrypoint-initdb.d/010-migrate.sh:ro
     networks:
       - db-backend
 

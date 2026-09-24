@@ -364,14 +364,39 @@ docker exec -u www-data nextcloud-app php occ maintenance:data-fingerprint
 
 ### 4. TimescaleDB
 
-The extension needs bracketing, or the restore silently produces a broken
-database:
+Restore into a **fresh volume**. On first start it builds itself from the
+migrations (roles, schemas, empty tables); the restore then replaces all of
+that with the dumped state.
 
 ```bash
+cd /tmp && borg extract ::ARCHIVE var/backups/reborn/timescaledb.dump var/backups/reborn/timescaledb-globals.sql
+cd /opt/reborn-cloud
+docker compose -f timescaledb/docker-compose.yml down
+docker volume rm timescaledb_timescaledb_data
+docker compose -f timescaledb/docker-compose.yml up -d     # wait for "healthy"
+B=/tmp/var/backups/reborn
+docker exec -i timescaledb_server psql -X -q -U postgres < $B/timescaledb-globals.sql
 docker exec -i timescaledb_server psql -U postgres -c 'SELECT timescaledb_pre_restore();'
-docker exec -i timescaledb_server pg_restore -U postgres -d postgres < timescaledb.dump
+docker exec -i timescaledb_server pg_restore -U postgres -d postgres --clean --if-exists < $B/timescaledb.dump
 docker exec -i timescaledb_server psql -U postgres -c 'SELECT timescaledb_post_restore();'
+make db-migrate      # applies migrations newer than the backup, if any
 ```
+
+- **Globals first:** they bring back the personal admin logins, which no
+  migration creates. `role "…" already exists` errors for the migration-made
+  roles are expected and harmless. Their passwords are set to the dumped
+  values, which match the `.env` from the same archive.
+- **`--clean --if-exists` is not optional.** Without it, `pg_restore` finds the
+  migration-built tables already present, skips them, and the hypertable comes
+  back **empty** while small tables restore fine (tested: 0 of 2000 rows,
+  `meta.devices` complete). It looks like a partial success.
+- `pre_restore`/`post_restore` bracket the restore so TimescaleDB's catalog
+  and background jobs are handled correctly.
+
+Check the result: row counts per table against what you expect, and
+`SELECT proc_name, last_run_status FROM timescaledb_information.jobs JOIN
+timescaledb_information.job_stats USING (job_id);` shows the jobs running
+again.
 
 ### Storage Box snapshot rollback — last resort, read first
 

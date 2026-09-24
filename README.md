@@ -4,13 +4,15 @@ Infrastructure-as-code for the research cloud on `cloud.reborn-project.eu`
 (`65.108.4.186`), deployed from a checkout at `/opt/reborn-cloud`. This repository is the authoritative source for every stack
 that runs there. Nothing is configured by hand on the server.
 
+How the pieces fit together, as built: [docs/architecture.md](docs/architecture.md).
+
 ## Stacks
 
 | Stack | Directory | What it does | Exposure |
 |---|---|---|---|
 | `traefik` | [traefik](traefik) | TLS termination, HTTP→HTTPS redirect, Let's Encrypt, routing | ports 80, 443 |
 | `nextcloud` | [nextcloud](nextcloud) | Nextcloud + its PostgreSQL | via Traefik, `cloud.reborn-project.eu` |
-| `timescaledb` | [timescaledb](timescaledb) | PostgreSQL + TimescaleDB for research data | none — `db-backend` internal, admin via `docker exec` |
+| `timescaledb` | [timescaledb](timescaledb) | PostgreSQL 17 + TimescaleDB for research data; schema and roles from [migrations](timescaledb/migrations) | none — `db-backend` internal, admin via `docker exec` |
 | `mosquitto` | [mosquitto](mosquitto) | MQTT broker for BMS telemetry, mutual-TLS only | port 8883, intentionally public |
 
 Traefik reaches the Docker API through `tecnativa/docker-socket-proxy` in
@@ -61,6 +63,7 @@ good state.
 | `make status` | Container status per stack. |
 | `make drift` | Fail if anything was edited directly on the server. |
 | `make rollback TAG=…` | Check out a tag and reconcile. |
+| `make db-migrate` | Apply new TimescaleDB migrations. See [docs/runbook-database.md](docs/runbook-database.md). |
 | `make backup` | Run a backup now. Server only. |
 | `make backup-status` | Fail if the newest archive is older than 48h. |
 | `make backup-list` | List archives. |

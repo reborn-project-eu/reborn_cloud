@@ -54,7 +54,15 @@ from the server inventory.
 
 ---
 
-## 3. `timescaledb` stack hardening — `built, needs server apply`
+## 3. `timescaledb` stack hardening — `resolved`
+
+> **Update (Phase 1):** applied on the server (`2.28.3-pg15`, `db-backend`
+> `Internal=true`, both confirmed). The database was then rebuilt on
+> PostgreSQL 17 with the decided roles, loaded from
+> [timescaledb/migrations/](../timescaledb/migrations) through a runner mounted
+> as a single file, as this entry demands below. Current procedures:
+> [runbook-database.md](runbook-database.md). The rest of this entry is the
+> original record.
 
 Hardening only. **No roles**: they are undecided and are being designed with the
 project partner in [database-roles.md](database-roles.md). Nothing is mounted
@@ -274,7 +282,10 @@ The nightly Borg backup ([docs/runbook-backup.md](runbook-backup.md)) has no
 notification channel. A backup that stops running looks identical to one that is
 working, and the discovery event is a restore that cannot happen.
 
-Accepted knowingly: there is no mail server available yet. The mitigations in
+Accepted knowingly: there is no mail server available, and there won't be one
+(confirmed September 2026). The msmtp route below therefore needs a different
+transport: the same `OnFailure=` drop-in can call any notifier, e.g. a Nextcloud
+Talk bot on this server. The mitigations in
 place are pull, not push, so someone has to choose to look:
 
 - `make backup-status` fails if the newest archive is older than 48h. Run it

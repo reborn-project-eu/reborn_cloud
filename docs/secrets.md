@@ -12,7 +12,7 @@ complete even though it holds no values.
 |---|---|---|
 | `traefik` | `traefik/.env` | `LE_MAIL`, the Let's Encrypt contact address. **Does not exist on the server yet** — create it before the first deploy. |
 | `nextcloud` | `nextcloud/.env` | PostgreSQL credentials, Nextcloud admin credentials, trusted domains/proxies |
-| `timescaledb` | `timescaledb/.env` | `POSTGRES_PASSWORD` |
+| `timescaledb` | `timescaledb/.env` | `POSTGRES_PASSWORD`; the `authenticator` and `supabase_auth_admin` login passwords, which the API stack will need too |
 
 `.gitignore` blocks `.env`, `*.env`, `acme*.json`, `letsencrypt/`,
 `passwords_output.csv` and `userlist.csv`. Verify before every first push to a

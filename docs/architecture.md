@@ -1,0 +1,120 @@
+# Architecture
+
+What runs on `cloud.reborn-project.eu` (`65.108.4.186`), **as built**. The
+target is the reference architecture diagram. Components not built yet are
+drawn dashed and marked *planned*. Updated with every build phase.
+
+Last updated: Phase 1 (TimescaleDB rebuilt on PostgreSQL 17 with roles and
+migrations).
+
+## Overview
+
+```mermaid
+flowchart TB
+    internet(["Internet<br/>web users + BMS devices"])
+    admins(["DB admins"])
+
+    subgraph host["Host 65.108.4.186"]
+        traefik["Traefik v3.6<br/>TLS, Let's Encrypt<br/>:80 :443"]
+        proxy["docker-socket-proxy<br/>read-only"]
+        nc["nextcloud-app"]
+        ncdb[("nextcloud-db<br/>postgres 15")]
+        mqtt["Mosquitto 2<br/>mTLS :8883"]
+        tsdb[("TimescaleDB 2.28.3<br/>PostgreSQL 17")]
+
+        gotrue["GoTrue<br/><i>planned</i>"]
+        postgrest["PostgREST<br/><i>planned</i>"]
+        ingester["MQTT ingester<br/><i>planned</i>"]
+        publisher["MQTT publisher<br/><i>later</i>"]
+        bastion["SSH bastion :2222<br/><i>planned</i>"]
+    end
+
+    internet -- "HTTPS 443" --> traefik
+    internet <-- "MQTT 8883, client cert" --> mqtt
+    traefik -- "cloud.reborn-project.eu" --> nc
+    traefik --> proxy
+    nc -- SQL --> ncdb
+
+    traefik -. "data.reborn-project.eu/auth" .-> gotrue
+    traefik -. "data.reborn-project.eu/api" .-> postgrest
+    gotrue -. SQL .-> tsdb
+    postgrest -. "SQL as authenticator" .-> tsdb
+    mqtt -. "subscribe, 8883 mTLS" .-> ingester
+    ingester -. "HTTP + JWT (ingest)" .-> postgrest
+    publisher -. "publish, 8883 mTLS" .-> mqtt
+    admins -. "SSH 2222" .-> bastion
+    bastion -. "tunnel to 5432" .-> tsdb
+
+    classDef planned stroke-dasharray: 5 5,color:#888
+    class gotrue,postgrest,ingester,publisher,bastion planned
+```
+
+## Networks
+
+A container appears in every network it's attached to. **Internal** networks
+have no gateway: no internet egress, and no port can be published from them.
+
+| Network | Internal | Members | Purpose |
+|---|---|---|---|
+| `web` (external) | no | traefik, nextcloud-app | everything Traefik routes to |
+| `traefik_socket_net` | yes | traefik, socket-proxy | Traefik's read-only view of the Docker API |
+| `nextcloud_docker-internal` | yes | nextcloud-app, nextcloud-db | Nextcloud's database, reachable by nothing else |
+| `mosquitto_default` | no | mosquitto | broker, published on 8883 |
+| `db-backend` (external) | yes | timescaledb | research database; later GoTrue, PostgREST, bastion |
+| `api-backend` (external) | yes | *planned*: GoTrue, PostgREST, ingester | lets the ingester reach the API without any path to the database |
+
+Nextcloud's database and the research database share no network: nothing
+built for the research stack can reach Nextcloud's data.
+
+## Trust boundaries
+
+| Exposed to the internet | Port | Authentication |
+|---|---|---|
+| Traefik | 80 (redirect only), 443 | Nextcloud's own login; later GoTrue JWTs for `/api` |
+| Mosquitto | 8883 | mutual TLS: a client certificate signed by the project CA. No anonymous or password access. |
+| Host SSH | 22 | host configuration, outside this repo |
+| *planned:* SSH bastion | 2222 | SSH keys only; tunnel to the database, no shell |
+
+The database has **no published port** and no internet egress. Today, admin
+access is `docker exec` on the host, i.e. whoever has host root.
+
+## Data flows
+
+**Uplink: device → database** (*planned*, Phase 3)
+
+1. A device publishes to `bms/<certificate CN>/telemetry/...` on 8883.
+2. The broker ACL lets a device publish only under its own CN.
+3. The ingester subscribes (QoS 1, persistent session) and posts batches to
+   PostgREST as role `ingest`. It acknowledges a message only after PostgREST
+   accepted it, so nothing is lost while the API is down.
+4. Rows land in `raw.messages`, a hypertable. Payloads are stored as received;
+   the format is not defined yet.
+
+**Downlink: cloud → device** (*later*): commands and parameter updates on
+`bms/<CN>/cmd/...`, sent by an MQTT publisher from an outbox table. Not
+designed in detail until the trigger logic is defined.
+
+## Database
+
+- **Roles**, decided with the project partner: `admin` (owner group) with one
+  personal login per admin, `ingest`, `analyst`, and the infrastructure logins
+  `authenticator` (PostgREST) and `supabase_auth_admin` (GoTrue). Details and
+  reasons: [database-roles.md](database-roles.md).
+- **Schemas**: `raw` (append-only telemetry), `meta` (devices, reference
+  data), `auth` (GoTrue), `ops` (migration bookkeeping).
+- **Tables**: `raw.messages` (hypertable), `meta.devices`.
+- **Schema changes**: numbered migrations in
+  [timescaledb/migrations/](../timescaledb/migrations), applied on first start
+  and by `make db-migrate`. See [runbook-database.md](runbook-database.md).
+
+## Operations
+
+| Topic | Where |
+|---|---|
+| Deploying, tags | [runbook-deploy.md](runbook-deploy.md) |
+| Rollback | [runbook-rollback.md](runbook-rollback.md) |
+| Backup and restore (nightly Borg to a Hetzner Storage Box) | [runbook-backup.md](runbook-backup.md) |
+| Database: migrations, admin logins, rebuild | [runbook-database.md](runbook-database.md) |
+| MQTT broker, certificates | [runbook-mosquitto.md](runbook-mosquitto.md) |
+| Secrets | [secrets.md](secrets.md) |
+| Known issues | [known-issues.md](known-issues.md) |
