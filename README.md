@@ -59,7 +59,8 @@ good state.
 | Target | Purpose |
 |---|---|
 | `make validate` | Check every stack's compose file parses. Safe anywhere, no secrets needed. |
-| `make deploy` | `git pull --ff-only` then `docker compose up -d` per stack. Server only. |
+| `make deploy` | `git pull --ff-only` then `docker compose up -d` per stack. Refuses a detached checkout and incomplete `.env` files. Server only. |
+| `make check-env` | Fail if a stack's `.env` lacks a value listed in its `.env-example`. |
 | `make status` | Container status per stack. |
 | `make drift` | Fail if anything was edited directly on the server. |
 | `make rollback TAG=…` | Check out a tag and reconcile. |

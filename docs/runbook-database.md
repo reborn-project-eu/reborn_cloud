@@ -94,13 +94,14 @@ make drift
 git pull --ff-only
 ```
 
-1. Make sure `timescaledb/.env` defines every variable in
-   `timescaledb/.env-example`, with values:
+1. Give every variable in `timescaledb/.env-example` a value in
+   `timescaledb/.env` (`openssl rand -hex 32` once per password), then:
    ```bash
-   openssl rand -hex 32     # once per password
+   make check-env     # must print "all .env files complete"
    ```
-   If one is missing, the first start fails before the roles exist: see
-   "If the first start fails" below.
+   `make deploy` runs the same check and refuses to start anything otherwise.
+   If `.env-example` still lists only `POSTGRES_PASSWORD`, the `git pull` above
+   didn't happen.
 2. Keep a copy of the old state, then remove the container and its volume:
    ```bash
    docker exec timescaledb_server pg_dumpall -U postgres > ~/timescaledb-before-rebuild.sql

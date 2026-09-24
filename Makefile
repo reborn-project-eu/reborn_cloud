@@ -4,7 +4,7 @@
 
 STACKS ?= traefik timescaledb nextcloud mosquitto
 
-.PHONY: help validate render deploy reconcile status drift rollback db-migrate \
+.PHONY: help validate render deploy check-env reconcile status drift rollback db-migrate \
         backup backup-status backup-list backup-check
 
 BACKUP := /usr/local/sbin/reborn-backup
@@ -45,16 +45,42 @@ render: ## Generate traefik/traefik.yml from its template (server only)
 # make has already parsed this Makefile before `git pull` runs, so the rest of
 # the deploy goes through a fresh make that reads the version just pulled.
 # Otherwise a change to the steps below only takes effect one deploy later.
+#
+# A detached checkout (left by `make rollback`) has no branch to pull, and git's
+# own error does not say how to get back.
 deploy: ## Pull the repo, render config and reconcile the stacks (server only)
+	@git symbolic-ref -q HEAD >/dev/null || { \
+	  echo "Not on a branch: the checkout is at $$(git describe --tags --always)" \
+	       "(left there by make rollback?)."; \
+	  echo "Return to main first:  git checkout main"; exit 1; }
 	git pull --ff-only
 	$(MAKE) reconcile
+
+# Every variable a stack's .env-example lists must have a value in its .env.
+# Compose replaces an unset variable with an empty string and only warns, so a
+# forgotten password otherwise shows up much later, e.g. as a database that
+# started without its roles. Runs for all stacks before any of them is touched.
+check-env: ## Fail if a stack's .env lacks a value its .env-example lists
+	@rc=0; \
+	for s in $(STACKS); do \
+	  [ -f $$s/.env-example ] || continue; \
+	  if [ ! -f $$s/.env ]; then \
+	    echo "$$s/.env is missing (see $$s/.env-example)"; rc=1; continue; \
+	  fi; \
+	  for v in $$(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' $$s/.env-example); do \
+	    grep -qE "^$$v=['\"]?[^'\"[:space:]]" $$s/.env \
+	      || { echo "$$s/.env: $$v is missing or empty"; rc=1; }; \
+	  done; \
+	done; \
+	[ $$rc -eq 0 ] && echo "all .env files complete"; \
+	exit $$rc
 
 # Traefik reads traefik.yml only at startup, and `up -d` does not recreate a
 # container when a bind-mounted file's content changes, so restart Traefik
 # whenever render changed the file. Render only when traefik is deployed, and
 # restart straight after its own `up -d`, so a change is never rendered without
 # the restart that applies it.
-reconcile:
+reconcile: check-env
 	@for s in $(STACKS); do \
 	  echo "--- $$s"; \
 	  if [ $$s = traefik ]; then \
