@@ -82,18 +82,28 @@ From the internet, once DNS is set up (not yet):
 `https://data.reborn-project.eu/auth/...` and `https://data.reborn-project.eu/api/...`.
 Until then, from a container on `api-backend`:
 
-```bash
-c() { docker run --rm -i --network api-backend curlimages/curl:8.16.0 -s "$@"; }
-# log in; the password is prompted, so it stays out of shell history
-read -rsp 'password: ' PW; echo
-TOKEN=$(printf '{"email":"%s","password":"%s"}' "<email>" "$PW" \
-  | c -X POST 'http://gotrue:9999/token?grant_type=password' \
-      -H 'Content-Type: application/json' --data-binary @- \
-  | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
-# the newest 5 raw messages
-c "http://postgrest:3000/messages?order=received_at.desc&limit=5" \
-  -H 'Accept-Profile: raw' -H "Authorization: Bearer $TOKEN"
-```
+Run the three blocks **one at a time**. Pasted together, `read` would take the
+next pasted line as the password.
+
+1. Prompt for the password (kept out of shell history):
+   ```bash
+   c() { docker run --rm -i --network api-backend curlimages/curl:8.16.0 -s "$@"; }
+   read -rsp 'password: ' PW; echo
+   ```
+2. Log in. It prints `logged in`, or GoTrue's reason for refusing:
+   ```bash
+   PWJ=${PW//\\/\\\\}; PWJ=${PWJ//\"/\\\"}
+   RESP=$(printf '{"email":"%s","password":"%s"}' "<email>" "$PWJ" \
+     | c -X POST 'http://gotrue:9999/token?grant_type=password' \
+         -H 'Content-Type: application/json' --data-binary @-)
+   TOKEN=$(printf '%s' "$RESP" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+   [ -n "$TOKEN" ] && echo "logged in" || echo "login failed: $RESP"
+   ```
+3. Query, e.g. the newest 5 raw messages:
+   ```bash
+   c "http://postgrest:3000/messages?order=received_at.desc&limit=5" \
+     -H 'Accept-Profile: raw' -H "Authorization: Bearer $TOKEN"
+   ```
 
 `Accept-Profile` (reads) and `Content-Profile` (writes) select the schema:
 `raw` or `meta`.
