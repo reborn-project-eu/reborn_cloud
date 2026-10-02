@@ -59,4 +59,8 @@ for f in "$DIR"/*.sql; do
     applied=$((applied + 1))
 done
 
+# PostgREST caches the schema: without this, new tables stay invisible to the
+# API (404) until it restarts. Harmless when PostgREST isn't running.
+[ "$applied" -eq 0 ] || psql_ -c "NOTIFY pgrst, 'reload schema'"
+
 echo "migrate: $applied applied, database is up to date"

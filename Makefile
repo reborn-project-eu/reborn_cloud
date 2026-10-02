@@ -2,7 +2,7 @@
 # `deploy` and `rollback` are meant to run ON the server, inside this checkout.
 # Read docs/runbook-deploy.md before using this for the first time.
 
-STACKS ?= traefik timescaledb nextcloud mosquitto
+STACKS ?= traefik timescaledb api nextcloud mosquitto
 
 .PHONY: help validate render deploy check-env reconcile status drift rollback db-migrate \
         backup backup-status backup-list backup-check

@@ -371,6 +371,7 @@ that with the dumped state.
 ```bash
 cd /tmp && borg extract ::ARCHIVE var/backups/reborn/timescaledb.dump var/backups/reborn/timescaledb-globals.sql
 cd /opt/reborn-cloud
+docker compose -f api/docker-compose.yml stop
 docker compose -f timescaledb/docker-compose.yml down
 docker volume rm timescaledb_timescaledb_data
 docker compose -f timescaledb/docker-compose.yml up -d     # wait for "healthy"
@@ -380,7 +381,13 @@ docker exec -i timescaledb_server psql -U postgres -c 'SELECT timescaledb_pre_re
 docker exec -i timescaledb_server pg_restore -U postgres -d postgres --clean --if-exists < $B/timescaledb.dump
 docker exec -i timescaledb_server psql -U postgres -c 'SELECT timescaledb_post_restore();'
 make db-migrate      # applies migrations newer than the backup, if any
+docker compose -f api/docker-compose.yml start
 ```
+
+- **API stopped during the restore:** GoTrue's users and sessions live in this
+  database (schema `auth`) and are restored with it. A running GoTrue would
+  create its own tables on the fresh volume while the restore replaces them.
+  Tested: users restored, and an existing user's login works afterwards.
 
 - **Globals first:** they bring back the personal admin logins, which no
   migration creates. `role "…" already exists` errors for the migration-made
@@ -392,6 +399,20 @@ make db-migrate      # applies migrations newer than the backup, if any
   `meta.devices` complete). It looks like a partial success.
 - `pre_restore`/`post_restore` bracket the restore so TimescaleDB's catalog
   and background jobs are handled correctly.
+
+Every TimescaleDB dump, including the nightly one, prints this. It's
+**expected and harmless**:
+
+```
+pg_dump: warning: there are circular foreign-key constraints on this table:
+pg_dump: detail: continuous_agg
+```
+
+It's about TimescaleDB's own catalog (`_timescaledb_catalog.continuous_agg`
+has a foreign key to itself), not our tables, and the hint only concerns
+`--data-only` dumps. The backup takes a full dump; a dump that printed this
+warning was restored with the procedure above and checked: all rows present,
+identical checksum.
 
 Check the result: row counts per table against what you expect, and
 `SELECT proc_name, last_run_status FROM timescaledb_information.jobs JOIN

@@ -4,8 +4,7 @@ What runs on `cloud.reborn-project.eu` (`65.108.4.186`), **as built**. The
 target is the reference architecture diagram. Components not built yet are
 drawn dashed and marked *planned*. Updated with every build phase.
 
-Last updated: Phase 1 (TimescaleDB rebuilt on PostgreSQL 17 with roles and
-migrations).
+Last updated: Phase 2 (GoTrue and PostgREST running, internal only).
 
 ## Overview
 
@@ -22,8 +21,8 @@ flowchart TB
         mqtt["Mosquitto 2<br/>mTLS :8883"]
         tsdb[("TimescaleDB 2.28.3<br/>PostgreSQL 17")]
 
-        gotrue["GoTrue<br/><i>planned</i>"]
-        postgrest["PostgREST<br/><i>planned</i>"]
+        gotrue["GoTrue v2.197.0<br/>users, logins, JWTs"]
+        postgrest["PostgREST v16.4<br/>REST API, JWT-authorised"]
         ingester["MQTT ingester<br/><i>planned</i>"]
         publisher["MQTT publisher<br/><i>later</i>"]
         bastion["SSH bastion :2222<br/><i>planned</i>"]
@@ -37,8 +36,9 @@ flowchart TB
 
     traefik -. "data.reborn-project.eu/auth" .-> gotrue
     traefik -. "data.reborn-project.eu/api" .-> postgrest
-    gotrue -. SQL .-> tsdb
-    postgrest -. "SQL as authenticator" .-> tsdb
+    gotrue -- "SQL, schema auth" --> tsdb
+    postgrest -- "SQL as authenticator" --> tsdb
+    gotrue -. "issues JWT" .- postgrest
     mqtt -. "subscribe, 8883 mTLS" .-> ingester
     ingester -. "HTTP + JWT (ingest)" .-> postgrest
     publisher -. "publish, 8883 mTLS" .-> mqtt
@@ -46,7 +46,7 @@ flowchart TB
     bastion -. "tunnel to 5432" .-> tsdb
 
     classDef planned stroke-dasharray: 5 5,color:#888
-    class gotrue,postgrest,ingester,publisher,bastion planned
+    class ingester,publisher,bastion planned
 ```
 
 ## Networks
@@ -60,8 +60,8 @@ have no gateway: no internet egress, and no port can be published from them.
 | `traefik_socket_net` | yes | traefik, socket-proxy | Traefik's read-only view of the Docker API |
 | `nextcloud_docker-internal` | yes | nextcloud-app, nextcloud-db | Nextcloud's database, reachable by nothing else |
 | `mosquitto_default` | no | mosquitto | broker, published on 8883 |
-| `db-backend` (external) | yes | timescaledb | research database; later GoTrue, PostgREST, bastion |
-| `api-backend` (external) | yes | *planned*: GoTrue, PostgREST, ingester | lets the ingester reach the API without any path to the database |
+| `db-backend` (external) | yes | timescaledb, gotrue, postgrest | research database and its clients; later the bastion |
+| `api-backend` (external) | yes | gotrue, postgrest; *planned*: ingester | lets the ingester reach the API without any path to the database |
 
 Nextcloud's database and the research database share no network: nothing
 built for the research stack can reach Nextcloud's data.
@@ -90,6 +90,21 @@ access is `docker exec` on the host, i.e. whoever has host root.
 4. Rows land in `raw.messages`, a hypertable. Payloads are stored as received;
    the format is not defined yet.
 
+**API access: user → data** (internal only until DNS exists)
+
+1. A user or program logs in at GoTrue with email and password. Users are
+   created by admins only: no self-signup, no email is ever sent.
+2. GoTrue returns a JWT, valid for 1 hour, whose `role` claim is the user's
+   role (`analyst` or `ingest`).
+3. PostgREST checks the signature, then runs the request as that database
+   role, so the grants in [database-roles.md](database-roles.md) decide what
+   it may do. Requests without a valid token are refused; there is no
+   anonymous role.
+
+Because tokens are checked only by signature and expiry, deleting a user takes
+effect when their token expires (at most 1 hour). Changing `JWT_SECRET` cuts
+everyone off at once; see [runbook-api.md](runbook-api.md).
+
 **Downlink: cloud → device** (*later*): commands and parameter updates on
 `bms/<CN>/cmd/...`, sent by an MQTT publisher from an outbox table. Not
 designed in detail until the trigger logic is defined.
@@ -102,7 +117,8 @@ designed in detail until the trigger logic is defined.
   reasons: [database-roles.md](database-roles.md).
 - **Schemas**: `raw` (append-only telemetry), `meta` (devices, reference
   data), `auth` (GoTrue), `ops` (migration bookkeeping).
-- **Tables**: `raw.messages` (hypertable), `meta.devices`.
+- **Tables**: `raw.messages` (hypertable), `meta.devices`; GoTrue's own
+  tables in `auth`, created by GoTrue on first start.
 - **Schema changes**: numbered migrations in
   [timescaledb/migrations/](../timescaledb/migrations), applied on first start
   and by `make db-migrate`. See [runbook-database.md](runbook-database.md).
@@ -115,6 +131,7 @@ designed in detail until the trigger logic is defined.
 | Rollback | [runbook-rollback.md](runbook-rollback.md) |
 | Backup and restore (nightly Borg to a Hetzner Storage Box) | [runbook-backup.md](runbook-backup.md) |
 | Database: migrations, admin logins, rebuild | [runbook-database.md](runbook-database.md) |
+| API: users, service accounts, revocation | [runbook-api.md](runbook-api.md) |
 | MQTT broker, certificates | [runbook-mosquitto.md](runbook-mosquitto.md) |
 | Secrets | [secrets.md](secrets.md) |
 | Known issues | [known-issues.md](known-issues.md) |

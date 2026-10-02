@@ -13,6 +13,7 @@ How the pieces fit together, as built: [docs/architecture.md](docs/architecture.
 | `traefik` | [traefik](traefik) | TLS termination, HTTP→HTTPS redirect, Let's Encrypt, routing | ports 80, 443 |
 | `nextcloud` | [nextcloud](nextcloud) | Nextcloud + its PostgreSQL | via Traefik, `cloud.reborn-project.eu` |
 | `timescaledb` | [timescaledb](timescaledb) | PostgreSQL 17 + TimescaleDB for research data; schema and roles from [migrations](timescaledb/migrations) | none — `db-backend` internal, admin via `docker exec` |
+| `api` | [api](api) | GoTrue (logins, JWTs) + PostgREST (REST API over TimescaleDB) | none yet — internal only; public under `data.reborn-project.eu` once DNS exists |
 | `mosquitto` | [mosquitto](mosquitto) | MQTT broker for BMS telemetry, mutual-TLS only | port 8883, intentionally public |
 
 Traefik reaches the Docker API through `tecnativa/docker-socket-proxy` in
@@ -20,27 +21,30 @@ read-only, containers-only mode rather than mounting the socket directly.
 
 ## Networks
 
-Two **external** networks are shared across stacks and are not created by any
+Three **external** networks are shared across stacks and are not created by any
 compose file. On a rebuild-from-scratch they must exist first:
 
 ```bash
 docker network create web
 docker network create --internal db-backend
+docker network create --internal api-backend
 ```
 
 - `web` — Traefik and anything it routes to.
 - `db-backend` — **internal** (no internet egress), for the database and the
-  research stack (PostgREST/GoTrue) that will join it. TimescaleDB has no
+  API (GoTrue, PostgREST). TimescaleDB has no
   published port: an internal network blocks port publishing, and admin access
   is `docker exec -it timescaledb_server psql`. Inbound from the internet is
   therefore impossible; egress is blocked too, so a compromised DB cannot
   exfiltrate.
+- `api-backend` — **internal**, GoTrue and PostgREST, later the MQTT ingester:
+  it lets the ingester reach the API without any network path to the database.
 - `docker-internal` (nextcloud) and `socket_net` (traefik) — `internal: true`,
   created by their own compose files.
 
 `mosquitto` uses no declared network: it needs inbound from the internet, and a
-container on an internal network cannot publish a port. The future MQTT→database
-bridge is what will span `mosquitto_default` and `db-backend`.
+container on an internal network cannot publish a port. The planned MQTT
+ingester will span `mosquitto_default` and `api-backend`.
 
 ## Deploying
 

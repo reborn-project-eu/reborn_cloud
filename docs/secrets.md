@@ -12,7 +12,8 @@ complete even though it holds no values.
 |---|---|---|
 | `traefik` | `traefik/.env` | `LE_MAIL`, the Let's Encrypt contact address. **Does not exist on the server yet** — create it before the first deploy. |
 | `nextcloud` | `nextcloud/.env` | PostgreSQL credentials, Nextcloud admin credentials, trusted domains/proxies |
-| `timescaledb` | `timescaledb/.env` | `POSTGRES_PASSWORD`; the `authenticator` and `supabase_auth_admin` login passwords, which the API stack will need too |
+| `timescaledb` | `timescaledb/.env` | `POSTGRES_PASSWORD`; the `authenticator` and `supabase_auth_admin` login passwords |
+| `api` | `api/.env` | `JWT_SECRET`; the same two login passwords as `timescaledb/.env` (copies, must match) |
 
 `.gitignore` blocks `.env`, `*.env`, `acme*.json`, `letsencrypt/`,
 `passwords_output.csv` and `userlist.csv`. Verify before every first push to a
@@ -70,6 +71,11 @@ install step.
    (`ALTER ROLE … PASSWORD …`) — the `POSTGRES_PASSWORD` variable only
    initialises the role on first run of an empty data directory. Changing it
    later has no effect on an existing volume and will lock out the application.
+   The `authenticator`/`supabase_auth_admin` passwords live in two files
+   (`timescaledb/.env`, `api/.env`): change both, then `ALTER ROLE`.
+4. `JWT_SECRET`: changing it invalidates every issued token at once, so every
+   user logs in again. That is also the emergency cut-off: see
+   [runbook-api.md](runbook-api.md).
 
 ## If a secret leaks
 
