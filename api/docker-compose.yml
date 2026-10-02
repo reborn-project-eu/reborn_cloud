@@ -1,0 +1,93 @@
+# GoTrue (authentication, issues JWTs) and PostgREST (REST API over
+# TimescaleDB, authorised by those JWTs). Internal only for now: no published
+# ports, no Traefik routes. See docs/runbook-api.md.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  gotrue:
+    # supabase/auth is the current name of supabase/gotrue.
+    image: supabase/auth:v2.197.0
+    container_name: gotrue
+    restart: unless-stopped
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: https://data.reborn-project.eu/auth
+      GOTRUE_SITE_URL: https://data.reborn-project.eu
+
+      # Its own login; migration 001 limits it to schema `auth`.
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${SUPABASE_AUTH_ADMIN_PASSWORD}@timescaledb_server:5432/postgres
+
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_AUD: authenticated
+      # A new user gets the read-only role unless an admin sets another.
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: analyst
+      # Tokens with this role may use the admin API (users, passwords, roles).
+      # No database role of that name exists, so PostgREST rejects them (401).
+      # Never create one: it would turn the admin token into data access.
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+
+      # Admins create every user; nobody signs up.
+      GOTRUE_DISABLE_SIGNUP: "true"
+      # There is no mail server, now or later. Email addresses are login names
+      # only; nothing is ever sent. Password resets go through the admin API.
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+    networks:
+      - db-backend
+      - api-backend
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9999/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *logging
+
+  postgrest:
+    image: postgrest/postgrest:v16.4
+    container_name: postgrest
+    restart: unless-stopped
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${AUTHENTICATOR_PASSWORD}@timescaledb_server:5432/postgres
+      PGRST_DB_SCHEMAS: raw,meta
+      # No PGRST_DB_ANON_ROLE: a request without a valid JWT is refused.
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      # Rejects tokens issued for another audience. A token without `aud` still
+      # passes, so this is not what stops GoTrue's admin (service_role) token:
+      # that fails because no database role of that name exists (tested).
+      PGRST_JWT_AUD: authenticated
+      # Health endpoints for the healthcheck, on loopback only: other containers
+      # cannot reach them, and `postgrest --ready` refuses to run otherwise.
+      PGRST_ADMIN_SERVER_PORT: "3001"
+      PGRST_ADMIN_SERVER_HOST: 127.0.0.1
+    networks:
+      - db-backend
+      - api-backend
+    # The image has no shell; the binary checks its own /ready endpoint.
+    healthcheck:
+      test: ["CMD", "postgrest", "--ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *logging
+
+networks:
+  # Both external and created with --internal, like db-backend. api-backend
+  # is shared with the MQTT ingester, which may reach the API but not the
+  # database:
+  #   docker network create --internal api-backend
+  #   docker network inspect -f '{{.Internal}}' api-backend   # must be true
+  db-backend:
+    external: true
+  api-backend:
+    external: true
