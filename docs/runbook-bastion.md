@@ -64,9 +64,10 @@ Cloud Firewall) blocks 2222; allow it there.
    reads keys as an unprivileged user, and an unreadable file silently means
    "no key".
 3. **Create their database login**, as described in
-   [runbook-database.md](runbook-database.md), "Admin logins". Send the
-   initial password over a different channel than the login name, and ask them
-   to change it (the partner guide explains how).
+   [runbook-database.md](runbook-database.md), "Admin logins", **including the
+   password check through the tunnel**. `docker exec` doesn't check passwords.
+   Send the initial password over a different channel than the login name, and
+   ask them to change it (the partner guide explains how).
 4. **Send them** the [partner guide](partner-guide.md) and their login name.
 
 ## Removing a person

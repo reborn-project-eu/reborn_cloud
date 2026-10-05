@@ -38,8 +38,8 @@ what".
   **Admins are not bound by this:** `admin` owns `raw.messages` and can update,
   delete or empty it. Whether that table gets extra protection (e.g. owned by an
   infrastructure role, readable but not changeable by admins) is **not decided
-  yet**. Until then: changes to `raw.messages` and `meta.devices` need notice to
-  the server administrator.
+  yet**. The partner's admins are trusted to handle it; the partner guide only
+  notes that the ingester writes to `raw.messages` and `meta.devices`.
 - **Ingest goes through PostgREST**, not straight to PostgreSQL, to reduce
   attack surface. The ingester holds a GoTrue token instead of a database
   password, and has no network path to the database at all.

@@ -142,7 +142,7 @@ designed in detail until the trigger logic is defined.
 | Database: migrations, admin logins, rebuild | [runbook-database.md](runbook-database.md) |
 | API: users, service accounts, revocation | [runbook-api.md](runbook-api.md) |
 | SSH bastion: adding and removing people, updates | [runbook-bastion.md](runbook-bastion.md) |
-| For the partner's admins: access and rules | [partner-guide.md](partner-guide.md) |
+| For the partner's admins: connecting | [partner-guide.md](partner-guide.md) |
 | MQTT broker, certificates | [runbook-mosquitto.md](runbook-mosquitto.md) |
 | Secrets | [secrets.md](secrets.md) |
 | Known issues | [known-issues.md](known-issues.md) |

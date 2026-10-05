@@ -24,9 +24,9 @@ them. Two consequences:
   `admin` role. Fix it with `ALTER TABLE <table> OWNER TO admin;` as
   `postgres`.
 
-**Agreed with the partner:** `raw.messages` and `meta.devices` are what the
-MQTT ingester (planned) writes to. Changing their columns breaks ingestion, so
-changes to these two tables need notice first.
+**Good to know when the ingester comes:** `raw.messages` and `meta.devices` are
+what the MQTT ingester (planned) writes to, so a column change there stops
+ingestion. The partner guide states this as a fact; no rule has been agreed.
 
 ## Infrastructure changes (migrations)
 
@@ -84,6 +84,19 @@ ALTER ROLE <login> SET role = admin;
 `SET role = admin` makes every session of that login act as `admin`, so objects
 they create are owned by the group, not the person. Without it, their tables
 would belong to them personally, and a second admin couldn't alter them.
+
+**Check the password through the tunnel,** not with `docker exec`. Inside the
+container, PostgreSQL doesn't ask for a password at all, so a login without a
+password, or with a mistyped one, still "works" there (this happened):
+
+```bash
+psql -h localhost -p 15432 -U <login> -d postgres      # with the tunnel open
+```
+
+If it fails, PostgreSQL's log says why:
+`docker logs timescaledb_server 2>&1 | grep -A1 'password authentication failed' | tail -2`.
+The `DETAIL:` line distinguishes a wrong name, no password assigned, and a
+wrong password.
 
 **Changing their own password** works only after leaving the `admin` role for
 the session (the partner guide shows it):
