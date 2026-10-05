@@ -92,6 +92,13 @@ Some things live on the host rather than in a container and are **not** applied
 by `make deploy`. They are tracked here but installed once, by hand, until
 host-level automation exists:
 
+- [host/firewall/](host/firewall) — which Docker-published ports the internet
+  may reach. UFW alone does **not** filter them over IPv4. Installed with
+  `sudo host/firewall/apply.sh` (automatic rollback unless confirmed); check
+  with `--check`. See [docs/runbook-firewall.md](docs/runbook-firewall.md).
+- [host/fail2ban/reborn.local](host/fail2ban/reborn.local) — longer bans for
+  password-guessing bots on host SSH. Installed as a copy in
+  `/etc/fail2ban/jail.d/`.
 - [traefik/logrotate.conf](traefik/logrotate.conf) — rotation for Traefik's
   access log. Installed as a root-owned **copy** in `/etc/logrotate.d/`, not a
   symlink: logrotate ignores configs writable by group or others. Re-run the

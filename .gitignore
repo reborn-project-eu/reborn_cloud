@@ -21,6 +21,7 @@ acme*.json
 
 # Collected server inventories - review before sharing, never commit
 server-state-*.txt
+firewall-inventory*.txt
 
 # Windows "downloaded file" alternate data streams
 *:Zone.Identifier

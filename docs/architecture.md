@@ -4,8 +4,7 @@ What runs on `cloud.reborn-project.eu` (`65.108.4.186`), **as built**. The
 target is the reference architecture diagram. Components not built yet are
 drawn dashed and marked *planned*. Updated with every build phase.
 
-Last updated: SSH bastion for the partner's admins, who now manage the research
-tables directly (Option B).
+Last updated: host firewall (Docker port allowlist) and fail2ban tightening.
 
 ## Overview
 
@@ -74,8 +73,14 @@ built for the research stack can reach Nextcloud's data.
 |---|---|---|
 | Traefik | 80 (redirect only), 443 | Nextcloud's own login; later GoTrue JWTs for `/api` |
 | Mosquitto | 8883 | mutual TLS: a client certificate signed by the project CA. No anonymous or password access. |
-| Host SSH | 22 | host configuration, outside this repo |
+| Host SSH | 22 | SSH keys only; fail2ban bans password-guessing bots |
 | SSH bastion | 2222 | personal SSH keys only; the only thing allowed is a tunnel to the database, then a personal database login |
+
+**Nothing else is reachable.** UFW filters the host; an allowlist in Docker's
+`DOCKER-USER` chain filters Docker's published ports, which UFW doesn't see
+over IPv4. A port published by mistake in a compose file stays unreachable.
+Over IPv6, 2222 and 8883 are closed (no IPv6 DNS record exists). See
+[runbook-firewall.md](runbook-firewall.md).
 
 The database has **no published port** and no internet egress. The partner's
 admins reach it only through the bastion's tunnel, with their own SSH key and
@@ -144,5 +149,6 @@ designed in detail until the trigger logic is defined.
 | SSH bastion: adding and removing people, updates | [runbook-bastion.md](runbook-bastion.md) |
 | For the partner's admins: connecting | [partner-guide.md](partner-guide.md) |
 | MQTT broker, certificates | [runbook-mosquitto.md](runbook-mosquitto.md) |
+| Firewall, fail2ban | [runbook-firewall.md](runbook-firewall.md) |
 | Secrets | [secrets.md](secrets.md) |
 | Known issues | [known-issues.md](known-issues.md) |

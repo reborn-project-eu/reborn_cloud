@@ -1,0 +1,29 @@
+# Which Docker-published ports the internet may reach.
+#
+# UFW's own rules (`ufw status`) do NOT apply to ports Docker publishes over
+# IPv4: Docker redirects those connections before UFW sees them (tested). This
+# block closes that gap in DOCKER-USER, the chain Docker reserves for exactly
+# this and checks before its own rules. Anything published that isn't listed
+# here is unreachable from outside, even if a compose file publishes it.
+#
+# Installed into /etc/ufw/after.rules by host/firewall/apply.sh, which replaces
+# @IFACE@ with the server's internet-facing interface. UFW loads it at boot and
+# on `ufw reload`; Docker leaves DOCKER-USER alone. See docs/runbook-firewall.md.
+#
+# To open a port: add a line below, commit, run apply.sh on the server.
+*filter
+:DOCKER-USER - [0:0]
+# Replies to connections the containers opened themselves (Let's Encrypt,
+# image pulls, ...).
+-A DOCKER-USER -i @IFACE@ -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+# The public ports, by the port the client connected to (not the container's).
+-A DOCKER-USER -i @IFACE@ -p tcp -m conntrack --ctstate NEW --ctorigdstport 80 -j RETURN
+-A DOCKER-USER -i @IFACE@ -p tcp -m conntrack --ctstate NEW --ctorigdstport 443 -j RETURN
+-A DOCKER-USER -i @IFACE@ -p tcp -m conntrack --ctstate NEW --ctorigdstport 2222 -j RETURN
+-A DOCKER-USER -i @IFACE@ -p tcp -m conntrack --ctstate NEW --ctorigdstport 8883 -j RETURN
+# Everything else arriving from the internet for a container: log a few, drop.
+-A DOCKER-USER -i @IFACE@ -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW DOCKER BLOCK] "
+-A DOCKER-USER -i @IFACE@ -j DROP
+# Traffic between containers, and from containers outward, is not affected.
+-A DOCKER-USER -j RETURN
+COMMIT

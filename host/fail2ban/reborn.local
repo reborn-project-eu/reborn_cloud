@@ -1,0 +1,16 @@
+# Tightens fail2ban's SSH jail (host SSH, port 22). Logins there are key-only,
+# so the ~13,000 failed attempts a week are harmless bots; longer bans cut the
+# noise. Installed as /etc/fail2ban/jail.d/reborn.local: *.local files in
+# jail.d are read last, so these values override the distribution's defaults
+# without editing them. See docs/runbook-firewall.md.
+
+[sshd]
+enabled  = true
+# 5 failed attempts within 10 minutes -> banned.
+maxretry = 5
+findtime = 10m
+# First ban 1 hour; every repeat by the same address bans it at least twice as
+# long (tested), capped at a week. Unbanning by hand also forgets the history.
+bantime           = 1h
+bantime.increment = true
+bantime.maxtime   = 1w
