@@ -4,14 +4,15 @@ What runs on `cloud.reborn-project.eu` (`65.108.4.186`), **as built**. The
 target is the reference architecture diagram. Components not built yet are
 drawn dashed and marked *planned*. Updated with every build phase.
 
-Last updated: Phase 2 (GoTrue and PostgREST running, internal only).
+Last updated: SSH bastion for the partner's admins, who now manage the research
+tables directly (Option B).
 
 ## Overview
 
 ```mermaid
 flowchart TB
     internet(["Internet<br/>web users + BMS devices"])
-    admins(["DB admins"])
+    admins(["Partner admins"])
 
     subgraph host["Host 65.108.4.186"]
         traefik["Traefik v3.6<br/>TLS, Let's Encrypt<br/>:80 :443"]
@@ -25,7 +26,7 @@ flowchart TB
         postgrest["PostgREST v16.4<br/>REST API, JWT-authorised"]
         ingester["MQTT ingester<br/><i>planned</i>"]
         publisher["MQTT publisher<br/><i>later</i>"]
-        bastion["SSH bastion :2222<br/><i>planned</i>"]
+        bastion["SSH bastion :2222<br/>keys only, DB tunnel only"]
     end
 
     internet -- "HTTPS 443" --> traefik
@@ -42,11 +43,11 @@ flowchart TB
     mqtt -. "subscribe, 8883 mTLS" .-> ingester
     ingester -. "HTTP + JWT (ingest)" .-> postgrest
     publisher -. "publish, 8883 mTLS" .-> mqtt
-    admins -. "SSH 2222" .-> bastion
-    bastion -. "tunnel to 5432" .-> tsdb
+    admins -- "SSH 2222, personal key" --> bastion
+    bastion -- "tunnel to 5432, personal DB login" --> tsdb
 
     classDef planned stroke-dasharray: 5 5,color:#888
-    class ingester,publisher,bastion planned
+    class ingester,publisher planned
 ```
 
 ## Networks
@@ -60,7 +61,8 @@ have no gateway: no internet egress, and no port can be published from them.
 | `traefik_socket_net` | yes | traefik, socket-proxy | Traefik's read-only view of the Docker API |
 | `nextcloud_docker-internal` | yes | nextcloud-app, nextcloud-db | Nextcloud's database, reachable by nothing else |
 | `mosquitto_default` | no | mosquitto | broker, published on 8883 |
-| `db-backend` (external) | yes | timescaledb, gotrue, postgrest | research database and its clients; later the bastion |
+| `bastion_default` | no | bastion | publishes 2222 |
+| `db-backend` (external) | yes | timescaledb, gotrue, postgrest, bastion | research database and its clients |
 | `api-backend` (external) | yes | gotrue, postgrest; *planned*: ingester | lets the ingester reach the API without any path to the database |
 
 Nextcloud's database and the research database share no network: nothing
@@ -73,14 +75,16 @@ built for the research stack can reach Nextcloud's data.
 | Traefik | 80 (redirect only), 443 | Nextcloud's own login; later GoTrue JWTs for `/api` |
 | Mosquitto | 8883 | mutual TLS: a client certificate signed by the project CA. No anonymous or password access. |
 | Host SSH | 22 | host configuration, outside this repo |
-| *planned:* SSH bastion | 2222 | SSH keys only; tunnel to the database, no shell |
+| SSH bastion | 2222 | personal SSH keys only; the only thing allowed is a tunnel to the database, then a personal database login |
 
-The database has **no published port** and no internet egress. Today, admin
-access is `docker exec` on the host, i.e. whoever has host root.
+The database has **no published port** and no internet egress. The partner's
+admins reach it only through the bastion's tunnel, with their own SSH key and
+their own database login; the server administrator also through `docker exec`
+on the host.
 
 ## Data flows
 
-**Uplink: device → database** (*planned*, Phase 3)
+**Uplink: device → database** (*planned*)
 
 1. A device publishes to `bms/<certificate CN>/telemetry/...` on 8883.
 2. The broker ACL lets a device publish only under its own CN.
@@ -119,9 +123,14 @@ designed in detail until the trigger logic is defined.
   data), `auth` (GoTrue), `ops` (migration bookkeeping).
 - **Tables**: `raw.messages` (hypertable), `meta.devices`; GoTrue's own
   tables in `auth`, created by GoTrue on first start.
-- **Schema changes**: numbered migrations in
-  [timescaledb/migrations/](../timescaledb/migrations), applied on first start
-  and by `make db-migrate`. See [runbook-database.md](runbook-database.md).
+- **Who changes what**: the partner's admins create and change research
+  tables directly. Roles, service logins and anything needing the superuser
+  are migrations in [timescaledb/migrations/](../timescaledb/migrations),
+  applied on first start and by `make db-migrate`. The repository therefore
+  doesn't describe the research tables; the nightly backup is their only full
+  record. See [runbook-database.md](runbook-database.md).
+- **Analysts read everything** admins create, in any schema, and new tables
+  appear in the API immediately (as far as its schemas are exposed).
 
 ## Operations
 
@@ -132,6 +141,8 @@ designed in detail until the trigger logic is defined.
 | Backup and restore (nightly Borg to a Hetzner Storage Box) | [runbook-backup.md](runbook-backup.md) |
 | Database: migrations, admin logins, rebuild | [runbook-database.md](runbook-database.md) |
 | API: users, service accounts, revocation | [runbook-api.md](runbook-api.md) |
+| SSH bastion: adding and removing people, updates | [runbook-bastion.md](runbook-bastion.md) |
+| For the partner's admins: access and rules | [partner-guide.md](partner-guide.md) |
 | MQTT broker, certificates | [runbook-mosquitto.md](runbook-mosquitto.md) |
 | Secrets | [secrets.md](secrets.md) |
 | Known issues | [known-issues.md](known-issues.md) |

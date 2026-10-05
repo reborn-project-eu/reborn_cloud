@@ -35,6 +35,10 @@ leaked:
 - `traefik/letsencrypt/acme.json` — the Let's Encrypt **account private
   key** plus all issued certificates. Mode `600`. Losing it means re-issuing
   every certificate; leaking it means someone else can act as your ACME account.
+- `bastion/keys/` — the partner admins' SSH **public** keys. Not secret, but
+  the files name people, so they stay on the server, not in git. The bastion's
+  own host key (private) lives in the `bastion_hostkeys` Docker volume. Neither
+  is in the backup; both can be recreated ([runbook-bastion.md](runbook-bastion.md)).
 - `mosquitto/certs/` — the MQTT CA certificate and the broker's private key.
   Losing the CA means re-issuing a certificate for every device. The CA's
   *private* key should never be copied here in the first place: whoever holds it

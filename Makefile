@@ -2,7 +2,7 @@
 # `deploy` and `rollback` are meant to run ON the server, inside this checkout.
 # Read docs/runbook-deploy.md before using this for the first time.
 
-STACKS ?= traefik timescaledb api nextcloud mosquitto
+STACKS ?= traefik timescaledb api nextcloud mosquitto bastion
 
 .PHONY: help validate render deploy check-env reconcile status drift rollback db-migrate \
         backup backup-status backup-list backup-check
@@ -80,6 +80,10 @@ check-env: ## Fail if a stack's .env lacks a value its .env-example lists
 # whenever render changed the file. Render only when traefik is deployed, and
 # restart straight after its own `up -d`, so a change is never rendered without
 # the restart that applies it.
+#
+# --build: stacks built from a Dockerfile here (bastion) are rebuilt when their
+# files changed; a no-op otherwise. It does not pull newer base images - see
+# docs/runbook-bastion.md for security updates.
 reconcile: check-env
 	@for s in $(STACKS); do \
 	  echo "--- $$s"; \
@@ -87,7 +91,7 @@ reconcile: check-env
 	    before=$$(sha256sum traefik/traefik.yml 2>/dev/null); \
 	    $(MAKE) render || exit 1; \
 	  fi; \
-	  docker compose -f $$s/docker-compose.yml up -d || exit 1; \
+	  docker compose -f $$s/docker-compose.yml up -d --build || exit 1; \
 	  if [ $$s = traefik ] && [ "$$before" != "$$(sha256sum traefik/traefik.yml)" ]; then \
 	    echo "traefik.yml changed, restarting traefik"; \
 	    docker compose -f traefik/docker-compose.yml restart traefik || exit 1; \
@@ -128,5 +132,5 @@ rollback: ## Roll back to a tag: make rollback TAG=deployed-2026-08-10
 	git checkout $(TAG)
 	@for s in $(STACKS); do \
 	  echo "--- $$s"; \
-	  docker compose -f $$s/docker-compose.yml up -d || exit 1; \
+	  docker compose -f $$s/docker-compose.yml up -d --build || exit 1; \
 	done

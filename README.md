@@ -15,6 +15,7 @@ How the pieces fit together, as built: [docs/architecture.md](docs/architecture.
 | `timescaledb` | [timescaledb](timescaledb) | PostgreSQL 17 + TimescaleDB for research data; schema and roles from [migrations](timescaledb/migrations) | none — `db-backend` internal, admin via `docker exec` |
 | `api` | [api](api) | GoTrue (logins, JWTs) + PostgREST (REST API over TimescaleDB) | none yet — internal only; public under `data.reborn-project.eu` once DNS exists |
 | `mosquitto` | [mosquitto](mosquitto) | MQTT broker for BMS telemetry, mutual-TLS only | port 8883, intentionally public |
+| `bastion` | [bastion](bastion) | SSH server for the partner's admins: keys only, tunnel to the database only. Built from its own Dockerfile. | port 2222, intentionally public |
 
 Traefik reaches the Docker API through `tecnativa/docker-socket-proxy` in
 read-only, containers-only mode rather than mounting the socket directly.
@@ -44,7 +45,9 @@ docker network create --internal api-backend
 
 `mosquitto` uses no declared network: it needs inbound from the internet, and a
 container on an internal network cannot publish a port. The planned MQTT
-ingester will span `mosquitto_default` and `api-backend`.
+ingester will span `mosquitto_default` and `api-backend`. `bastion` likewise
+needs its own `bastion_default` network to publish 2222, plus `db-backend` for
+the tunnel.
 
 ## Deploying
 
@@ -63,7 +66,7 @@ good state.
 | Target | Purpose |
 |---|---|
 | `make validate` | Check every stack's compose file parses. Safe anywhere, no secrets needed. |
-| `make deploy` | `git pull --ff-only` then `docker compose up -d` per stack. Refuses a detached checkout and incomplete `.env` files. Server only. |
+| `make deploy` | `git pull --ff-only` then `docker compose up -d --build` per stack. Refuses a detached checkout and incomplete `.env` files. Server only. |
 | `make check-env` | Fail if a stack's `.env` lacks a value listed in its `.env-example`. |
 | `make status` | Container status per stack. |
 | `make drift` | Fail if anything was edited directly on the server. |
@@ -98,6 +101,9 @@ host-level automation exists:
   band, kept on the server only, and included in the backup. The **CA private
   key should not live on this server at all**; see
   [docs/runbook-mosquitto.md](docs/runbook-mosquitto.md).
+- [bastion/keys/](bastion) — one SSH public key per partner admin, named after
+  them. Server-only and not in git, so no personal names end up in the repo.
+  Adding and removing people: [docs/runbook-bastion.md](docs/runbook-bastion.md).
 - [backup/](backup/) — nightly Borg backup to a Hetzner Storage Box. The script
   and systemd units are installed as root-owned copies; the passphrase lives in
   `/etc/reborn-backup.env`, not in git. Full procedure, restore steps and the

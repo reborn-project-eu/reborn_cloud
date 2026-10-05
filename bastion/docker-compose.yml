@@ -1,0 +1,53 @@
+# SSH bastion: the partners' only way to the database. Key-only, no shell, and
+# the only thing a connection may do is tunnel to timescaledb_server:5432.
+# See docs/runbook-bastion.md (operation) and docs/partner-guide.md (usage).
+
+services:
+  bastion:
+    build: .
+    image: reborn-bastion:local
+    container_name: bastion
+    restart: unless-stopped
+    # Published on all interfaces: partners connect from outside. Key-only
+    # authentication; nothing but the database tunnel is permitted.
+    ports:
+      - "2222:2222"
+    volumes:
+      # One public key per person (<name>.pub). Server-only, not in git: it
+      # names people. Read at every login, so changes need no restart.
+      - ./keys:/keys:ro
+      # The server's host key, created on first start. Losing it makes every
+      # client warn that the host key changed.
+      - hostkeys:/etc/ssh/hostkeys
+    networks:
+      # `default` (bastion_default) is a normal bridge: needed to publish 2222.
+      # `db-backend` reaches the database. Not api-backend: the tunnel is for
+      # SQL, not for the API.
+      - default
+      - db-backend
+    # Least privilege: only what sshd needs to switch users and isolate its
+    # pre-authentication process.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - SYS_CHROOT
+      - KILL
+    read_only: true
+    tmpfs:
+      - /run
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  hostkeys:
+
+networks:
+  db-backend:
+    external: true

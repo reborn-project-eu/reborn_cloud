@@ -1,0 +1,40 @@
+# The complete SSH server configuration. Anything not allowed here is off.
+
+Port 2222
+HostKey /etc/ssh/hostkeys/ssh_host_ed25519_key
+
+# --- Who may log in, and how ------------------------------------------------
+AllowUsers tunnel
+PermitRootLogin no
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+
+# Keys are read from /keys (bastion/keys/ on the server) at EVERY login, one
+# file per person. Deleting a file revokes that person immediately.
+AuthorizedKeysFile none
+AuthorizedKeysCommand /usr/local/bin/authorized-keys.sh
+AuthorizedKeysCommandUser nobody
+
+MaxAuthTries 3
+LoginGraceTime 20
+# Logs the fingerprint of the key used, i.e. which person connected.
+LogLevel VERBOSE
+
+# --- What a connection may do: one tunnel to the database, nothing else ------
+AllowTcpForwarding local
+PermitOpen timescaledb_server:5432
+AllowStreamLocalForwarding no
+GatewayPorts no
+PermitTunnel no
+X11Forwarding no
+AllowAgentForwarding no
+PermitTTY no
+PermitUserRC no
+# No Subsystem line: no sftp. Any shell, command or subsystem request gets this
+# message and the session ends.
+ForceCommand echo "This server only forwards to the database. Connect with: ssh -N -p 2222 -L 15432:timescaledb_server:5432 tunnel@cloud.reborn-project.eu"
+
+# Drop dead connections after ~3 minutes.
+ClientAliveInterval 60
+ClientAliveCountMax 3
