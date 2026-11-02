@@ -33,7 +33,7 @@ PermitTTY no
 PermitUserRC no
 # No Subsystem line: no sftp. Any shell, command or subsystem request gets this
 # message and the session ends.
-ForceCommand echo "This server only forwards to the database. Connect with: ssh -N -p 2222 -L 15432:timescaledb_server:5432 tunnel@cloud.reborn-project.eu"
+ForceCommand echo "This server only forwards to the database. Connect with: ssh -N -p 2222 -L 15432:timescaledb_server:5432 tunnel@data.reborn-project.eu"
 
 # Drop dead connections after ~3 minutes.
 ClientAliveInterval 60

@@ -38,7 +38,7 @@ Check from **outside** the server (your own machine) that the port is
 reachable:
 
 ```bash
-ssh -p 2222 tunnel@cloud.reborn-project.eu
+ssh -p 2222 tunnel@data.reborn-project.eu
 ```
 
 Expect `Permission denied (publickey)`: the server answered, and your key

@@ -1,6 +1,6 @@
 # GoTrue (authentication, issues JWTs) and PostgREST (REST API over
-# TimescaleDB, authorised by those JWTs). Internal only for now: no published
-# ports, no Traefik routes. See docs/runbook-api.md.
+# TimescaleDB, authorised by those JWTs). Public through Traefik at
+# https://data.reborn-project.eu/auth/ and /api/. See docs/runbook-api.md.
 
 x-logging: &logging
   driver: json-file
@@ -41,9 +41,40 @@ services:
       GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
       GOTRUE_MAILER_AUTOCONFIRM: "true"
       GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      # Applies when users change their own password over the internet; the
+      # default is 6. scripts/api-admin.sh demands the same.
+      GOTRUE_PASSWORD_MIN_LENGTH: "12"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     networks:
+      - web
       - db-backend
       - api-backend
+    labels:
+      - "traefik.enable=true"
+      # /auth/admin (user administration) is not routed: it stays internal,
+      # for scripts/api-admin.sh on the server.
+      - "traefik.http.routers.gotrue.rule=Host(`data.reborn-project.eu`) && PathPrefix(`/auth/`) && !PathPrefix(`/auth/admin/`)"
+      - "traefik.http.routers.gotrue.entrypoints=https"
+      - "traefik.http.routers.gotrue.tls=true"
+      - "traefik.http.routers.gotrue.tls.certresolver=le"
+      - "traefik.http.routers.gotrue.middlewares=gotrue-ratelimit,gotrue-strip,gotrue-headers"
+      - "traefik.http.services.gotrue.loadbalancer.server.port=9999"
+      # Against password guessing: 10 requests a minute per client address,
+      # after a burst of 10. A login is one request.
+      - "traefik.http.middlewares.gotrue-ratelimit.ratelimit.average=10"
+      - "traefik.http.middlewares.gotrue-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.gotrue-ratelimit.ratelimit.burst=10"
+      - "traefik.http.middlewares.gotrue-strip.stripprefix.prefixes=/auth"
+      - "traefik.http.middlewares.gotrue-headers.headers.stsSeconds=15552000"
+      - "traefik.http.middlewares.gotrue-headers.headers.contentTypeNosniff=true"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9999/health"]
       interval: 30s
@@ -59,6 +90,7 @@ services:
     environment:
       PGRST_DB_URI: postgres://authenticator:${AUTHENTICATOR_PASSWORD}@timescaledb_server:5432/postgres
       PGRST_DB_SCHEMAS: raw,meta
+      PGRST_DB_MAX_ROWS: "10000" # Forces pagination beyond 10k rows
       # No PGRST_DB_ANON_ROLE: a request without a valid JWT is refused.
       PGRST_JWT_SECRET: ${JWT_SECRET}
       # Rejects tokens issued for another audience. A token without `aud` still
@@ -69,9 +101,36 @@ services:
       # cannot reach them, and `postgrest --ready` refuses to run otherwise.
       PGRST_ADMIN_SERVER_PORT: "3001"
       PGRST_ADMIN_SERVER_HOST: 127.0.0.1
+      # The public address, for the OpenAPI description at /api/.
+      PGRST_OPENAPI_SERVER_PROXY_URI: https://data.reborn-project.eu/api
+      PGRST_SERVER_CORS_ALLOWED_ORIGINS: "https://data.reborn-project.eu"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     networks:
+      - web
       - db-backend
       - api-backend
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.postgrest.rule=Host(`data.reborn-project.eu`) && PathPrefix(`/api/`)"
+      - "traefik.http.routers.postgrest.entrypoints=https"
+      - "traefik.http.routers.postgrest.tls=true"
+      - "traefik.http.routers.postgrest.tls.certresolver=le"
+      - "traefik.http.routers.postgrest.middlewares=postgrest-ratelimit,postgrest-strip,postgrest-headers"
+      - "traefik.http.services.postgrest.loadbalancer.server.port=3000"
+      - "traefik.http.middlewares.postgrest-strip.stripprefix.prefixes=/api"
+      - "traefik.http.middlewares.postgrest-headers.headers.stsSeconds=15552000"
+      - "traefik.http.middlewares.postgrest-headers.headers.contentTypeNosniff=true"
+      - "traefik.http.middlewares.postgrest-ratelimit.ratelimit.average=50"
+      - "traefik.http.middlewares.postgrest-ratelimit.ratelimit.period=1s"
+      - "traefik.http.middlewares.postgrest-ratelimit.ratelimit.burst=100"
     # The image has no shell; the binary checks its own /ready endpoint.
     healthcheck:
       test: ["CMD", "postgrest", "--ready"]
@@ -82,6 +141,9 @@ services:
     logging: *logging
 
 networks:
+  # Traefik reaches both services here.
+  web:
+    external: true
   # Both external and created with --internal, like db-backend. api-backend
   # is shared with the MQTT ingester, which may reach the API but not the
   # database:

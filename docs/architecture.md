@@ -1,10 +1,16 @@
 # Architecture
 
-What runs on `cloud.reborn-project.eu` (`65.108.4.186`), **as built**. The
-target is the reference architecture diagram. Components not built yet are
-drawn dashed and marked *planned*. Updated with every build phase.
+What runs on the server `65.108.4.186`, **as built**. The target is the
+reference architecture diagram. Components not built yet are drawn dashed and
+marked *planned*. Updated with every build phase.
 
-Last updated: host firewall (Docker port allowlist) and fail2ban tightening.
+Last updated: public API on `data.reborn-project.eu`.
+
+| Name (all point to `65.108.4.186`) | Used for |
+|---|---|
+| `cloud.reborn-project.eu` | Nextcloud |
+| `data.reborn-project.eu` | the API (`/auth/`, `/api/`) and the SSH bastion (2222) |
+| `mqtt.reborn-project.eu` | the MQTT broker (*planned*: the broker's certificate doesn't carry this name yet) |
 
 ## Overview
 
@@ -34,8 +40,8 @@ flowchart TB
     traefik --> proxy
     nc -- SQL --> ncdb
 
-    traefik -. "data.reborn-project.eu/auth" .-> gotrue
-    traefik -. "data.reborn-project.eu/api" .-> postgrest
+    traefik -- "data.reborn-project.eu/auth/" --> gotrue
+    traefik -- "data.reborn-project.eu/api/" --> postgrest
     gotrue -- "SQL, schema auth" --> tsdb
     postgrest -- "SQL as authenticator" --> tsdb
     gotrue -. "issues JWT" .- postgrest
@@ -56,7 +62,7 @@ have no gateway: no internet egress, and no port can be published from them.
 
 | Network | Internal | Members | Purpose |
 |---|---|---|---|
-| `web` (external) | no | traefik, nextcloud-app | everything Traefik routes to |
+| `web` (external) | no | traefik, nextcloud-app, gotrue, postgrest | everything Traefik routes to |
 | `traefik_socket_net` | yes | traefik, socket-proxy | Traefik's read-only view of the Docker API |
 | `nextcloud_docker-internal` | yes | nextcloud-app, nextcloud-db | Nextcloud's database, reachable by nothing else |
 | `mosquitto_default` | no | mosquitto | broker, published on 8883 |
@@ -71,7 +77,7 @@ built for the research stack can reach Nextcloud's data.
 
 | Exposed to the internet | Port | Authentication |
 |---|---|---|
-| Traefik | 80 (redirect only), 443 | Nextcloud's own login; later GoTrue JWTs for `/api` |
+| Traefik | 80 (redirect only), 443 | Nextcloud's own login. `/auth/`: GoTrue login, rate-limited; user administration (`/auth/admin`) not routed. `/api/`: a GoTrue JWT on every request. |
 | Mosquitto | 8883 | mutual TLS: a client certificate signed by the project CA. No anonymous or password access. |
 | Host SSH | 22 | SSH keys only; fail2ban bans password-guessing bots |
 | SSH bastion | 2222 | personal SSH keys only; the only thing allowed is a tunnel to the database, then a personal database login |
@@ -99,10 +105,12 @@ on the host.
 4. Rows land in `raw.messages`, a hypertable. Payloads are stored as received;
    the format is not defined yet.
 
-**API access: user → data** (internal only until DNS exists)
+**API access: user → data**
 
-1. A user or program logs in at GoTrue with email and password. Users are
-   created by admins only: no self-signup, no email is ever sent.
+1. A user or program logs in at `https://data.reborn-project.eu/auth/` with
+   email and password. Users are created by admins only: no self-signup, no
+   email is ever sent. Traefik limits each client address to 10 login
+   requests a minute.
 2. GoTrue returns a JWT, valid for 1 hour, whose `role` claim is the user's
    role (`analyst` or `ingest`).
 3. PostgREST checks the signature, then runs the request as that database

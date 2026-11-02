@@ -8,10 +8,17 @@ The [api](../api) stack runs two services:
   what the request may do (`analyst` reads, `ingest` appends). Roles:
   [database-roles.md](database-roles.md).
 
-Both are **internal only** for now: no published port, no Traefik route. They
-are reachable from containers on `api-backend` (and GoTrue/PostgREST reach the
-database on `db-backend`). Public access under `data.reborn-project.eu` comes
-with DNS.
+Traefik makes both public (HTTPS, Let's Encrypt):
+
+| Public URL | Goes to | Notes |
+|---|---|---|
+| `https://data.reborn-project.eu/auth/…` | GoTrue | 10 requests a minute per client address, after a burst of 10; more get `429` |
+| `https://data.reborn-project.eu/api/…` | PostgREST | every request needs a token; 50 requests a second per client address, after a burst of 100; at most 10,000 rows per response (below) |
+| `https://data.reborn-project.eu/auth/admin/…` | nothing (`404`) | user administration stays internal: [scripts/api-admin.sh](../scripts/api-admin.sh) on the server |
+
+Containers on `api-backend` (the MQTT ingester) reach them directly as
+`gotrue:9999` and `postgrest:3000`. GoTrue and PostgREST reach the database on
+`db-backend`.
 
 ## First deploy
 
@@ -42,7 +49,8 @@ start.
 
 All administration goes through [scripts/api-admin.sh](../scripts/api-admin.sh)
 on the server. Passwords are prompted, never typed on the command line, and
-must be at least 12 characters.
+must be at least 12 characters. GoTrue demands the same when users change
+their own password.
 
 ```bash
 scripts/api-admin.sh list
@@ -78,32 +86,43 @@ using a service account log in again by themselves.
 
 ## Using the API
 
-From the internet, once DNS is set up (not yet):
-`https://data.reborn-project.eu/auth/...` and `https://data.reborn-project.eu/api/...`.
-Until then, from a container on `api-backend`:
-
-Run the three blocks **one at a time**. Pasted together, `read` would take the
-next pasted line as the password.
+From any computer with `curl`. Run the three blocks **one at a time**. Pasted
+together, `read` would take the next pasted line as the password.
 
 1. Prompt for the password (kept out of shell history):
    ```bash
-   c() { docker run --rm -i --network api-backend curlimages/curl:8.16.0 -s "$@"; }
+   c() { curl -s "$@"; }; AUTH=https://data.reborn-project.eu/auth; API=https://data.reborn-project.eu/api
+   read -rsp 'password: ' PW; echo
+   ```
+   On the server, to bypass the internet, use the internal addresses instead:
+   ```bash
+   c() { docker run --rm -i --network api-backend curlimages/curl:8.16.0 -s "$@"; }; AUTH=http://gotrue:9999; API=http://postgrest:3000
    read -rsp 'password: ' PW; echo
    ```
 2. Log in. It prints `logged in`, or GoTrue's reason for refusing:
    ```bash
    PWJ=${PW//\\/\\\\}; PWJ=${PWJ//\"/\\\"}
    RESP=$(printf '{"email":"%s","password":"%s"}' "<email>" "$PWJ" \
-     | c -X POST 'http://gotrue:9999/token?grant_type=password' \
+     | c -X POST "$AUTH/token?grant_type=password" \
          -H 'Content-Type: application/json' --data-binary @-)
    TOKEN=$(printf '%s' "$RESP" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
    [ -n "$TOKEN" ] && echo "logged in" || echo "login failed: $RESP"
    ```
 3. Query, e.g. the newest 5 raw messages:
    ```bash
-   c "http://postgrest:3000/messages?order=received_at.desc&limit=5" \
+   c "$API/messages?order=received_at.desc&limit=5" \
      -H 'Accept-Profile: raw' -H "Authorization: Bearer $TOKEN"
    ```
+
+`$API/` with a token returns the API's OpenAPI description: every table and
+column the token's role can see.
+
+**At most 10,000 rows per response** (`PGRST_DB_MAX_ROWS`). Larger results are
+cut off **without an error**: the status is still `200`, only the
+`Content-Range` header (`0-9999/*`) shows it. Fetch more in pages with
+`limit` and `offset`, e.g. `&limit=10000&offset=10000`, until a page comes
+back with fewer rows. With `-H 'Prefer: count=exact'`, a cut-off response is
+`206` and states the total (`0-9999/10005`).
 
 `Accept-Profile` (reads) and `Content-Profile` (writes) select the schema:
 `raw` or `meta`.
@@ -117,6 +136,9 @@ next pasted line as the password.
 | `401` "role … does not exist" | the user's role has no database role. Fix it with `set-role`. |
 | `403` "permission denied for table" | the role may not do this, e.g. an analyst writing. As `ingest`, also any write without `Prefer: return=minimal`: returning the row would need read access. |
 | `404` for a table that exists | should not happen: `make db-migrate` tells PostgREST to reload its schema. If it does, restart it: `docker restart postgrest`. |
+| `404` on `/auth/admin/…` | intended: user administration isn't public. Use `api-admin.sh` on the server. |
+| `422` "weak_password" | the new password is shorter than 12 characters |
+| `429` Too Many Requests | over the rate limit from your address: `/auth` more than 10 a minute (wait a minute), `/api` more than 50 a second (slow down) |
 
 GoTrue's admin token (`service_role`, minted by the script) works only against
 GoTrue. PostgREST rejects it because no database role of that name exists.

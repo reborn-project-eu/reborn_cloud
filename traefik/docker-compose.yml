@@ -25,10 +25,10 @@ services:
       - web
       - socket_net
     volumes:
-      - "./config:/config"
+      - "./config:/config:ro"
       - "./letsencrypt:/letsencrypt"
       - "./logs:/logs"
-      - "./traefik.yml:/etc/traefik/traefik.yml"
+      - "./traefik.yml:/etc/traefik/traefik.yml:ro"
 
 networks:
   web:

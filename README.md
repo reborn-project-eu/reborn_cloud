@@ -13,7 +13,7 @@ How the pieces fit together, as built: [docs/architecture.md](docs/architecture.
 | `traefik` | [traefik](traefik) | TLS termination, HTTP→HTTPS redirect, Let's Encrypt, routing | ports 80, 443 |
 | `nextcloud` | [nextcloud](nextcloud) | Nextcloud + its PostgreSQL | via Traefik, `cloud.reborn-project.eu` |
 | `timescaledb` | [timescaledb](timescaledb) | PostgreSQL 17 + TimescaleDB for research data; schema and roles from [migrations](timescaledb/migrations) | none — `db-backend` internal, admin via `docker exec` |
-| `api` | [api](api) | GoTrue (logins, JWTs) + PostgREST (REST API over TimescaleDB) | none yet — internal only; public under `data.reborn-project.eu` once DNS exists |
+| `api` | [api](api) | GoTrue (logins, JWTs) + PostgREST (REST API over TimescaleDB) | via Traefik, `data.reborn-project.eu/auth/` and `/api/` |
 | `mosquitto` | [mosquitto](mosquitto) | MQTT broker for BMS telemetry, mutual-TLS only | port 8883, intentionally public |
 | `bastion` | [bastion](bastion) | SSH server for the partner's admins: keys only, tunnel to the database only. Built from its own Dockerfile. | port 2222, intentionally public |
 

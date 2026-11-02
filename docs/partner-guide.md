@@ -5,7 +5,7 @@ How to reach the REBORN research database.
 - **Database:** PostgreSQL 17 with TimescaleDB 2.28, database `postgres`.
 - **Login:** your personal database login, with full rights to create and
   manage the research structure.
-- **Access:** only through an SSH tunnel: `cloud.reborn-project.eu`, port
+- **Access:** only through an SSH tunnel: `data.reborn-project.eu`, port
   `2222`, user `tunnel`, with your own SSH key. The database isn't reachable
   from the internet directly.
 
@@ -45,7 +45,7 @@ continue**. Contact the server administrator.
 Open the tunnel and leave it running:
 
 ```bash
-ssh -N -p 2222 -L 15432:timescaledb_server:5432 tunnel@cloud.reborn-project.eu
+ssh -N -p 2222 -L 15432:timescaledb_server:5432 tunnel@data.reborn-project.eu
 ```
 
 It shows nothing while it works. Stop it with Ctrl+C when you're done. While it
@@ -83,8 +83,8 @@ Reconnect afterwards.
 - **Every session acts as the shared `admin` role**, so everything you create
   belongs to `admin` and every admin can work on it. Objects created after
   `SET ROLE NONE` belong to you personally instead.
-- **Researchers read data through a web API** (being set up), as role
-  `analyst`. It can read everything `admin` creates. The API offers the
+- **Researchers read data through a web API** at
+  `https://data.reborn-project.eu/api/`, as role `analyst`. It can read everything `admin` creates. The API offers the
   schemas `raw` and `meta`; a new schema appears there after the server
   administrator adds it.
 - **`raw.messages` and `meta.devices`** are written by the MQTT ingester

@@ -5,7 +5,7 @@
 | Port | What | IPv4 | IPv6 |
 |---|---|---|---|
 | 22 | host SSH (key-only) | open | open |
-| 80, 443 | Traefik: Nextcloud, later the API | open | open |
+| 80, 443 | Traefik: Nextcloud, the API | open | open |
 | 2222 | SSH bastion | open | **closed** |
 | 8883 | MQTT broker (client certificates) | open | **closed** |
 | anything else | | closed | closed |
@@ -64,7 +64,7 @@ What to test in those 3 minutes, from your own machine:
 ```bash
 ssh <you>@cloud.reborn-project.eu true && echo "ssh ok"            # a NEW login
 curl -sI https://cloud.reborn-project.eu | head -1                 # Nextcloud
-ssh -p 2222 tunnel@cloud.reborn-project.eu 2>&1 | tail -1          # bastion answers
+ssh -p 2222 tunnel@data.reborn-project.eu 2>&1 | tail -1           # bastion answers
 ```
 
 **To open another Docker port:** add a line to `docker-allowlist.rules`,
