@@ -17,6 +17,11 @@ change touched `mosquitto/config/`, run `docker restart mosquitto`; if it
 touched `traefik/traefik.yml.template`, run `make render` and
 `docker compose -f traefik/docker-compose.yml restart traefik`.
 
+A rollback to a tag from before an MQTT certificate revocation lets that device
+in again once the broker restarts. Check with
+`git log --oneline <tag>..HEAD -- mosquitto/config/crl.pem` before rolling back;
+if it lists anything, don't roll back that far.
+
 You are now on a **detached HEAD**. Get back onto a branch before making further
 changes, or the next commit will be unreachable:
 

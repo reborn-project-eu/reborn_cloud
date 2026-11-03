@@ -4,7 +4,7 @@ What runs on the server `65.108.4.186`, **as built**. The target is the
 reference architecture diagram. Components not built yet are drawn dashed and
 marked *planned*. Updated with every build phase.
 
-Last updated: MQTT ingest (access rules, ingester through the API).
+Last updated: MQTT certificate revocation (CRL).
 
 | Name (all point to `65.108.4.186`) | Used for |
 |---|---|
@@ -79,7 +79,7 @@ built for the research stack can reach Nextcloud's data.
 | Exposed to the internet | Port | Authentication |
 |---|---|---|
 | Traefik | 80 (redirect only), 443 | Nextcloud's own login. `/auth/`: GoTrue login, rate-limited; user administration (`/auth/admin`) not routed. `/api/`: a GoTrue JWT on every request. |
-| Mosquitto | 8883 | mutual TLS: a client certificate signed by the project CA. No anonymous or password access. Access rules: a device publishes only its own telemetry. |
+| Mosquitto | 8883 | mutual TLS: a client certificate signed by the project CA. No anonymous or password access. Revoked certificates (CRL) are refused. Access rules: a device publishes only its own telemetry. |
 | Host SSH | 22 | SSH keys only; fail2ban bans password-guessing bots |
 | SSH bastion | 2222 | personal SSH keys only; the only thing allowed is a tunnel to the database, then a personal database login |
 
@@ -163,7 +163,7 @@ designed in detail until the trigger logic is defined.
 | API: users, service accounts, revocation | [runbook-api.md](runbook-api.md) |
 | SSH bastion: adding and removing people, updates | [runbook-bastion.md](runbook-bastion.md) |
 | For the partner's admins: connecting | [partner-guide.md](partner-guide.md) |
-| MQTT broker, ingester, certificates, topics | [runbook-mosquitto.md](runbook-mosquitto.md) |
+| MQTT broker, ingester, certificates and revoking them, topics | [runbook-mosquitto.md](runbook-mosquitto.md) |
 | Firewall, fail2ban | [runbook-firewall.md](runbook-firewall.md) |
 | Secrets | [secrets.md](secrets.md) |
 | Known issues | [known-issues.md](known-issues.md) |

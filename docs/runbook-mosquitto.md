@@ -109,6 +109,9 @@ These files must exist in `mosquitto/certs/` on the server. None are in git:
 | `key.pem` | Broker's private key. |
 | `ingester/ca.pem`, `ingester/client.pem`, `ingester/client.key` | the CA certificate, and the ingester's certificate (CN `ingester`) and key |
 
+The list of revoked certificates is the exception: it is public and in git as
+`config/crl.pem`. See "Revoking a certificate".
+
 **The CA private key is the crown jewel and does not belong on this server.**
 Whoever holds it can mint a certificate for any device. Generate it somewhere
 you control, keep it offline, and copy only the signed broker certificate onto
@@ -205,26 +208,59 @@ OpenSSL Error [0]: error:8000000D:system library::Permission denied
 certificate — run the `chown`/`chmod` above. Mosquitto exits immediately and
 `restart: unless-stopped` puts it into a restart loop, so check
 `docker logs mosquitto` rather than assuming the container is merely slow to
-start. The same failure occurs if `crlfile` is enabled but `crl.pem` is absent
-or unreadable.
+start. A missing `config/crl.pem` stops it the same way, with
+`No such file or directory`.
 
-### Revocation is not configured
+### Revoking a certificate
 
-`crlfile` is commented out in [mosquitto.conf](../mosquitto/mosquitto.conf).
-Without a CRL, a stolen or decommissioned device certificate stays valid until it
-expires. Acceptable while devices are few and physically controlled; a gap to
-close before any device leaves your custody.
+A certificate stays valid until it expires, even after a new one is issued
+under the same name. To withdraw one, it goes on the CRL,
+[config/crl.pem](../mosquitto/config/crl.pem): a list of serial numbers
+signed by the CA. The broker refuses every certificate on it. The list holds
+no keys and no names, so it is in git and arrives with `make deploy`, which
+restarts the broker. The restart matters: the broker reads the list only at
+startup, and only a restart cuts a revoked device's open connection; a reload
+signal leaves it up (tested).
 
-To enable it: generate a CRL, place it at `mosquitto/certs/crl.pem` with the same
-`root:1883` / `640` ownership as the other files, uncomment the line, and
-restart. Two things to know before you do — both cause a broker that refuses to
-start or refuses connections:
+On the CA machine, in `mosquitto/certs/`:
 
-- If `crlfile` is set and `crl.pem` is missing or unreadable, mosquitto fails at
-  startup with the same error as a missing CA.
-- A CRL has its own validity period. An **expired** CRL makes mosquitto reject
-  clients, so it must be regenerated on a schedule, not only when revoking
-  something.
+```bash
+./easyrsa --passin=file:ca_passfile revoke <device> keyCompromise
+```
+```bash
+EASYRSA_CRL_DAYS=3650 ./easyrsa --passin=file:ca_passfile gen-crl && install -m 644 pki/crl.pem ../config/crl.pem
+```
+
+`install -m 644`, not `cp`: Easy-RSA writes the list readable only by you, and
+the broker must be able to read it. Then commit `mosquitto/config/crl.pem`,
+push, `make deploy`, and tag. The device's attempts then show in the broker
+log as `certificate verify failed`.
+
+- `revoke` asks you to type `yes`. The reason is `keyCompromise` (stolen or
+  lost), `cessationOfOperation` (decommissioned) or `superseded` (replaced).
+- `revoke` moves the certificate's files from `pki/issued/` and `pki/private/`
+  to `pki/revoked/`. A replacement under the same name is a new
+  `build-client-full <device> nopass`: new serial, same topics.
+- **Refresh the offline copy of the CA folder.** The revocations are recorded
+  in its `pki/index.txt`; a CRL generated from an older copy lets them back in.
+- What's on the list: `openssl crl -in mosquitto/config/crl.pem -noout -text`;
+  a certificate's serial: `openssl x509 -in <cert> -noout -serial`.
+
+Things to know:
+
+- **Always `EASYRSA_CRL_DAYS=3650`.** A CRL has an expiry date, and after it
+  the broker refuses **every** client, the ingester too (tested). Easy-RSA's
+  default is 180 days, and Easy-RSA 3.0.8 on Ubuntu ignores the `vars` file in
+  this folder (it looks in `/usr/share/easy-rsa/`), so the setting must be on
+  the command line. Ten years outlasts the CA itself (2036). A short lifetime
+  would only guard against an older list being put back, and whoever can do
+  that can also remove the `crlfile` line. Check:
+  `openssl crl -in mosquitto/config/crl.pem -noout -nextupdate`.
+- **Rollback:** rolling back to a tag from before a revocation lets that
+  device in again at the next broker restart. Tag every revocation deploy.
+- Only the broker checks the list. It guards against device certificates, not
+  against a fake broker: devices check no CRL.
+- Data the device already sent stays in the database.
 
 Certificate lifetime is the complementary lever: shorter lifetimes limit the
 damage from a stolen device key without needing a CRL at all, at the cost of
