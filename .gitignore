@@ -44,6 +44,8 @@ mosquitto/certs/*
 *.pem
 *.key
 *.crt
+# Exception: the revocation list is public and deployed from git.
+!mosquitto/config/crl.pem
 
 # Bastion: one public key per person, named after them. Server-only so no
 # personal names end up in git. See docs/runbook-bastion.md.
