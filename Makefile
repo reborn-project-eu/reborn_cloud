@@ -15,7 +15,7 @@ help: ## Show this help
 # Stacks that declare `env_file:` need a .env to exist even just to parse, so
 # stub one from .env-example when it is missing (i.e. anywhere but the server)
 # and remove it again on the way out. Stacks with no .env-example at all (e.g.
-# mosquitto, whose secrets are certificate files) are skipped.
+# bastion, which needs no .env) are skipped.
 validate: ## Check every stack's compose file parses (safe to run anywhere)
 	@rc=0; created=""; \
 	trap 'for f in $$created; do rm -f "$$f"; done' EXIT; \
@@ -81,9 +81,13 @@ check-env: ## Fail if a stack's .env lacks a value its .env-example lists
 # restart straight after its own `up -d`, so a change is never rendered without
 # the restart that applies it.
 #
-# --build: stacks built from a Dockerfile here (bastion) are rebuilt when their
-# files changed; a no-op otherwise. It does not pull newer base images - see
-# docs/runbook-bastion.md for security updates.
+# Mosquitto likewise reads its config (mosquitto/config/) only at startup, so
+# restart the broker when a file there is newer than the running container.
+# A container `up -d` just recreated has already read the new files.
+#
+# --build: stacks built from a Dockerfile here (bastion, the MQTT ingester) are
+# rebuilt when their files changed; a no-op otherwise. It does not pull newer
+# base images - see docs/runbook-bastion.md for security updates.
 reconcile: check-env
 	@for s in $(STACKS); do \
 	  echo "--- $$s"; \
@@ -95,6 +99,11 @@ reconcile: check-env
 	  if [ $$s = traefik ] && [ "$$before" != "$$(sha256sum traefik/traefik.yml)" ]; then \
 	    echo "traefik.yml changed, restarting traefik"; \
 	    docker compose -f traefik/docker-compose.yml restart traefik || exit 1; \
+	  fi; \
+	  if [ $$s = mosquitto ] && [ -n "$$(find mosquitto/config -newermt \
+	       "$$(docker inspect -f '{{.State.StartedAt}}' mosquitto)" 2>/dev/null)" ]; then \
+	    echo "mosquitto config changed, restarting mosquitto"; \
+	    docker compose -f mosquitto/docker-compose.yml restart mosquitto || exit 1; \
 	  fi; \
 	done
 

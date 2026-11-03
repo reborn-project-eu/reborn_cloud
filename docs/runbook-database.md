@@ -24,9 +24,9 @@ them. Two consequences:
   `admin` role. Fix it with `ALTER TABLE <table> OWNER TO admin;` as
   `postgres`.
 
-**Good to know when the ingester comes:** `raw.messages` and `meta.devices` are
-what the MQTT ingester (planned) writes to, so a column change there stops
-ingestion. The partner guide states this as a fact; no rule has been agreed.
+**Good to know:** `raw.messages` and `meta.devices` are what the MQTT ingester
+writes to, so a column change there stops ingestion. Messages then wait on the
+broker (up to 100,000) until it's fixed. The partner guide states this as a fact; no rule has been agreed.
 
 ## Infrastructure changes (migrations)
 

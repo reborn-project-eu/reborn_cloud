@@ -14,7 +14,7 @@ How the pieces fit together, as built: [docs/architecture.md](docs/architecture.
 | `nextcloud` | [nextcloud](nextcloud) | Nextcloud + its PostgreSQL | via Traefik, `cloud.reborn-project.eu` |
 | `timescaledb` | [timescaledb](timescaledb) | PostgreSQL 17 + TimescaleDB for research data; schema and roles from [migrations](timescaledb/migrations) | none — `db-backend` internal, admin via `docker exec` |
 | `api` | [api](api) | GoTrue (logins, JWTs) + PostgREST (REST API over TimescaleDB) | via Traefik, `data.reborn-project.eu/auth/` and `/api/` |
-| `mosquitto` | [mosquitto](mosquitto) | MQTT broker for BMS telemetry, mutual-TLS only | port 8883, intentionally public |
+| `mosquitto` | [mosquitto](mosquitto) | MQTT broker for BMS telemetry, mutual-TLS only, plus the ingester that stores it through the API. The ingester is built from its own Dockerfile. | port 8883 (`mqtt.reborn-project.eu`), intentionally public |
 | `bastion` | [bastion](bastion) | SSH server for the partner's admins: keys only, tunnel to the database only. Built from its own Dockerfile. | port 2222, intentionally public |
 
 Traefik reaches the Docker API through `tecnativa/docker-socket-proxy` in
@@ -38,14 +38,15 @@ docker network create --internal api-backend
   is `docker exec -it timescaledb_server psql`. Inbound from the internet is
   therefore impossible; egress is blocked too, so a compromised DB cannot
   exfiltrate.
-- `api-backend` — **internal**, GoTrue and PostgREST, later the MQTT ingester:
+- `api-backend` — **internal**, GoTrue, PostgREST and the MQTT ingester:
   it lets the ingester reach the API without any network path to the database.
 - `docker-internal` (nextcloud) and `socket_net` (traefik) — `internal: true`,
   created by their own compose files.
 
-`mosquitto` uses no declared network: it needs inbound from the internet, and a
-container on an internal network cannot publish a port. The planned MQTT
-ingester will span `mosquitto_default` and `api-backend`. `bastion` likewise
+`mosquitto` publishes 8883 from its own `mosquitto_default` network: a
+container only on internal networks cannot publish a port. The MQTT ingester
+reaches the broker on `mosquitto_ingest` (internal, created by the mosquitto
+compose file) and the API on `api-backend`. `bastion` likewise
 needs its own `bastion_default` network to publish 2222, plus `db-backend` for
 the tunnel.
 
@@ -104,8 +105,9 @@ host-level automation exists:
   symlink: logrotate ignores configs writable by group or others. Re-run the
   install after editing. Rationale in
   [docs/known-issues.md](docs/known-issues.md) issue 6.
-- [mosquitto/certs/](mosquitto) — MQTT CA and broker key. Generated out of
-  band, kept on the server only, and included in the backup. The **CA private
+- [mosquitto/certs/](mosquitto) — MQTT CA certificate, broker key, and the
+  ingester's key in `certs/ingester/`. Generated out of band, kept on the
+  server only, and included in the backup. The **CA private
   key should not live on this server at all**; see
   [docs/runbook-mosquitto.md](docs/runbook-mosquitto.md).
 - [bastion/keys/](bastion) — one SSH public key per partner admin, named after

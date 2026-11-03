@@ -1,0 +1,16 @@
+# Which client may publish or subscribe to which topics. The username is the CN
+# of the client's certificate (use_identity_as_username). Anything not allowed
+# here is denied. `make deploy` restarts the broker when this file changes.
+# See docs/runbook-mosquitto.md.
+
+# Devices publish telemetry under their own name only, so no device can send
+# data in another device's name. bms/<CN>/cmd/... is reserved for commands from
+# the cloud (later).
+pattern write bms/%u/telemetry/#
+
+# Smoke tests (scripts/mqtt-test.sh): every client, under its own name only.
+pattern readwrite test/%u/#
+
+# The ingester reads every device's telemetry.
+user ingester
+topic read bms/+/telemetry/#

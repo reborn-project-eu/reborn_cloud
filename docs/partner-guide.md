@@ -87,8 +87,8 @@ Reconnect afterwards.
   `https://data.reborn-project.eu/api/`, as role `analyst`. It can read everything `admin` creates. The API offers the
   schemas `raw` and `meta`; a new schema appears there after the server
   administrator adds it.
-- **`raw.messages` and `meta.devices`** are written by the MQTT ingester
-  (planned). Their columns are what it writes to.
+- **`raw.messages` and `meta.devices`** are written by the MQTT ingester.
+  Their columns are what it writes to.
 - **Backups** run nightly.
 
 ## 6. Troubleshooting

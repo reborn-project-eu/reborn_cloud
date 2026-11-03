@@ -12,6 +12,11 @@ make status
 `rollback` checks out the tag and runs `docker compose up -d` for every stack,
 which reverts container configuration to what that tag describes.
 
+It doesn't restart what reads its config only at startup. If the rolled-back
+change touched `mosquitto/config/`, run `docker restart mosquitto`; if it
+touched `traefik/traefik.yml.template`, run `make render` and
+`docker compose -f traefik/docker-compose.yml restart traefik`.
+
 You are now on a **detached HEAD**. Get back onto a branch before making further
 changes, or the next commit will be unreachable:
 

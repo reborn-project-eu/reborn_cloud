@@ -2,7 +2,7 @@
 # Prove the MQTT broker accepts a client certificate - and rejects a client
 # without one.
 #
-#   ./scripts/mqtt-test.sh --host mqtt.example.org --certs ~/device-certs
+#   ./scripts/mqtt-test.sh --certs ~/device-certs
 #
 # Runs two checks:
 #   1. round trip  - subscribe, publish with the client certificate, and confirm
@@ -16,17 +16,18 @@
 # Uses mosquitto_pub/mosquitto_sub if installed, otherwise the same tools out of
 # the eclipse-mosquitto image, so it needs nothing on the host but Docker.
 #
-# Publishes to a test/ topic only - never to a real telemetry topic.
+# Publishes to test/<certificate CN>/ only - never to a real telemetry topic.
+# The broker's ACL allows every client exactly that.
 
 set -euo pipefail
 
-HOST=localhost
+HOST=mqtt.reborn-project.eu
 PORT=8883
 CERT_DIR=""
 CA_NAME=ca.pem
 CERT_NAME=client.pem
 KEY_NAME=client.key
-TOPIC="test/mqtt-test"
+TOPIC=""
 INSECURE=0
 TIMEOUT=10
 
@@ -43,7 +44,7 @@ Options:
   --ca NAME        default: $CA_NAME
   --cert NAME      default: $CERT_NAME
   --key NAME       default: $KEY_NAME
-  --topic TOPIC    default: $TOPIC
+  --topic TOPIC    default: test/<CN of the client certificate>/mqtt-test
   --insecure       skip broker hostname verification (debugging only)
   -h, --help
 EOF
@@ -71,6 +72,13 @@ CERT_DIR=$(cd "$CERT_DIR" 2>/dev/null && pwd) || die "--certs directory not foun
 for f in "$CA_NAME" "$CERT_NAME" "$KEY_NAME"; do
     [ -r "$CERT_DIR/$f" ] || die "missing or unreadable: $CERT_DIR/$f"
 done
+
+if [ -z "$TOPIC" ]; then
+    CN=$(openssl x509 -in "$CERT_DIR/$CERT_NAME" -noout -subject -nameopt multiline \
+         | sed -n 's/^ *commonName *= *//p')
+    [ -n "$CN" ] || die "cannot read the CN of $CERT_DIR/$CERT_NAME"
+    TOPIC="test/$CN/mqtt-test"
+fi
 
 # Native tools if present, otherwise the broker's own image. In the Docker case
 # the certificate directory is mounted at /certs, so paths differ between the

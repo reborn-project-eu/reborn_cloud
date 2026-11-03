@@ -4,13 +4,13 @@ What runs on the server `65.108.4.186`, **as built**. The target is the
 reference architecture diagram. Components not built yet are drawn dashed and
 marked *planned*. Updated with every build phase.
 
-Last updated: public API on `data.reborn-project.eu`.
+Last updated: MQTT ingest (access rules, ingester through the API).
 
 | Name (all point to `65.108.4.186`) | Used for |
 |---|---|
 | `cloud.reborn-project.eu` | Nextcloud |
 | `data.reborn-project.eu` | the API (`/auth/`, `/api/`) and the SSH bastion (2222) |
-| `mqtt.reborn-project.eu` | the MQTT broker (*planned*: the broker's certificate doesn't carry this name yet) |
+| `mqtt.reborn-project.eu` | the MQTT broker (8883); also its name inside Docker, for the ingester |
 
 ## Overview
 
@@ -29,13 +29,13 @@ flowchart TB
 
         gotrue["GoTrue v2.197.0<br/>users, logins, JWTs"]
         postgrest["PostgREST v16.4<br/>REST API, JWT-authorised"]
-        ingester["MQTT ingester<br/><i>planned</i>"]
+        ingester["MQTT ingester<br/>Python, role ingest"]
         publisher["MQTT publisher<br/><i>later</i>"]
         bastion["SSH bastion :2222<br/>keys only, DB tunnel only"]
     end
 
     internet -- "HTTPS 443" --> traefik
-    internet <-- "MQTT 8883, client cert" --> mqtt
+    internet <-- "MQTT 8883, client cert<br/>mqtt.reborn-project.eu" --> mqtt
     traefik -- "cloud.reborn-project.eu" --> nc
     traefik --> proxy
     nc -- SQL --> ncdb
@@ -45,14 +45,14 @@ flowchart TB
     gotrue -- "SQL, schema auth" --> tsdb
     postgrest -- "SQL as authenticator" --> tsdb
     gotrue -. "issues JWT" .- postgrest
-    mqtt -. "subscribe, 8883 mTLS" .-> ingester
-    ingester -. "HTTP + JWT (ingest)" .-> postgrest
+    mqtt -- "subscribe bms/+/telemetry/#, 8883 mTLS" --> ingester
+    ingester -- "HTTP + JWT (ingest)" --> postgrest
     publisher -. "publish, 8883 mTLS" .-> mqtt
     admins -- "SSH 2222, personal key" --> bastion
     bastion -- "tunnel to 5432, personal DB login" --> tsdb
 
     classDef planned stroke-dasharray: 5 5,color:#888
-    class ingester,publisher planned
+    class publisher planned
 ```
 
 ## Networks
@@ -66,9 +66,10 @@ have no gateway: no internet egress, and no port can be published from them.
 | `traefik_socket_net` | yes | traefik, socket-proxy | Traefik's read-only view of the Docker API |
 | `nextcloud_docker-internal` | yes | nextcloud-app, nextcloud-db | Nextcloud's database, reachable by nothing else |
 | `mosquitto_default` | no | mosquitto | broker, published on 8883 |
+| `mosquitto_ingest` | yes | mosquitto, mqtt-ingester | the ingester reaches the broker, with no internet access |
 | `bastion_default` | no | bastion | publishes 2222 |
 | `db-backend` (external) | yes | timescaledb, gotrue, postgrest, bastion | research database and its clients |
-| `api-backend` (external) | yes | gotrue, postgrest; *planned*: ingester | lets the ingester reach the API without any path to the database |
+| `api-backend` (external) | yes | gotrue, postgrest, mqtt-ingester | lets the ingester reach the API without any path to the database |
 
 Nextcloud's database and the research database share no network: nothing
 built for the research stack can reach Nextcloud's data.
@@ -78,7 +79,7 @@ built for the research stack can reach Nextcloud's data.
 | Exposed to the internet | Port | Authentication |
 |---|---|---|
 | Traefik | 80 (redirect only), 443 | Nextcloud's own login. `/auth/`: GoTrue login, rate-limited; user administration (`/auth/admin`) not routed. `/api/`: a GoTrue JWT on every request. |
-| Mosquitto | 8883 | mutual TLS: a client certificate signed by the project CA. No anonymous or password access. |
+| Mosquitto | 8883 | mutual TLS: a client certificate signed by the project CA. No anonymous or password access. Access rules: a device publishes only its own telemetry. |
 | Host SSH | 22 | SSH keys only; fail2ban bans password-guessing bots |
 | SSH bastion | 2222 | personal SSH keys only; the only thing allowed is a tunnel to the database, then a personal database login |
 
@@ -95,15 +96,21 @@ on the host.
 
 ## Data flows
 
-**Uplink: device → database** (*planned*)
+**Uplink: device → database**
 
-1. A device publishes to `bms/<certificate CN>/telemetry/...` on 8883.
-2. The broker ACL lets a device publish only under its own CN.
+1. A device publishes to `bms/<certificate CN>/telemetry/...` on
+   `mqtt.reborn-project.eu:8883`, with QoS 1.
+2. The broker's access rules let a device publish only under its own CN, so
+   the topic reliably names the sender. Anything else is dropped.
 3. The ingester subscribes (QoS 1, persistent session) and posts batches to
-   PostgREST as role `ingest`. It acknowledges a message only after PostgREST
-   accepted it, so nothing is lost while the API is down.
-4. Rows land in `raw.messages`, a hypertable. Payloads are stored as received;
-   the format is not defined yet.
+   PostgREST as the service account `ingester@service.local`, role `ingest`. It
+   acknowledges a message only after PostgREST stored it, so nothing is lost
+   while the API is down: the broker keeps up to 100,000 messages meanwhile.
+   Delivery is at least once; a rare reconnect can store a message twice.
+4. Rows land in `raw.messages`, a hypertable: payload as received, plus
+   `payload_json` when it is valid JSON. New devices appear in `meta.devices`.
+   The payload format is not defined yet. See
+   [runbook-mosquitto.md](runbook-mosquitto.md).
 
 **API access: user → data**
 
@@ -156,7 +163,7 @@ designed in detail until the trigger logic is defined.
 | API: users, service accounts, revocation | [runbook-api.md](runbook-api.md) |
 | SSH bastion: adding and removing people, updates | [runbook-bastion.md](runbook-bastion.md) |
 | For the partner's admins: connecting | [partner-guide.md](partner-guide.md) |
-| MQTT broker, certificates | [runbook-mosquitto.md](runbook-mosquitto.md) |
+| MQTT broker, ingester, certificates, topics | [runbook-mosquitto.md](runbook-mosquitto.md) |
 | Firewall, fail2ban | [runbook-firewall.md](runbook-firewall.md) |
 | Secrets | [secrets.md](secrets.md) |
 | Known issues | [known-issues.md](known-issues.md) |

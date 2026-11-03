@@ -2,7 +2,7 @@
 
 set -euxo pipefail
 
-SERVERNAME="reborn_cloud-mqtt-broker"
+SERVERNAME="mqtt.reborn-project.eu"
 
 make-cadir certs
 cd certs

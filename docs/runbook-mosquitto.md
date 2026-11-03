@@ -1,4 +1,4 @@
-# Runbook: MQTT broker (mosquitto)
+# Runbook: MQTT broker (mosquitto) and ingester
 
 Eclipse Mosquitto 2 with **mutual TLS**: every client must present a certificate
 signed by our CA, and the certificate's CN becomes its MQTT username. There is
@@ -10,28 +10,104 @@ Adapted from the project's working reference,
 ## Where this sits
 
 ```
-BMS device --(mTLS, 8883)--> mosquitto --(subscribe)--> bridge --> TimescaleDB
+BMS device --(mTLS, mqtt.reborn-project.eu:8883)--> mosquitto
+mosquitto --(subscribe, mTLS)--> mqtt-ingester --(HTTP, role ingest)--> PostgREST --> raw.messages
 ```
 
-The **bridge does not exist yet** — the reference publishes and subscribes but
-never writes to a database. Until it is built, telemetry arrives at the broker
-and goes nowhere. Designing it (custom subscriber vs Telegraf) is part of the
-open questions in [database-roles.md](database-roles.md), because it needs a
-table to write into and a role to write as.
+| Container | Networks | Why |
+|---|---|---|
+| `mosquitto` | `mosquitto_default`, `mosquitto_ingest` | the first publishes 8883 for the devices; the second reaches the ingester |
+| `mqtt-ingester` | `mosquitto_ingest`, `api-backend` | both internal: no internet, and no way to the database except the API |
 
-Note the broker is **not** on `db-backend`. That network is internal, and Docker
-refuses to publish a port for a container on an internal network — the same
-constraint the database ran into. The bridge is what will span both.
+Inside Docker the broker also answers to `mqtt.reborn-project.eu` (a network
+alias), so the ingester checks the broker's certificate exactly like a device.
+
+## Topics and access rules
+
+Set in [config/acl](../mosquitto/config/acl). The username is the CN of the
+client's certificate.
+
+| Topic | Who | May |
+|---|---|---|
+| `bms/<CN>/telemetry/…` | each device, under its own CN only | publish |
+| `bms/+/telemetry/#` | `ingester` | subscribe |
+| `test/<CN>/…` | every client, under its own CN only | publish, subscribe (smoke tests) |
+| `bms/<CN>/cmd/…` | reserved for commands from the cloud (later) | nobody yet |
+| anything else | nobody | |
+
+- **No device can send data in another device's name.** The ingester takes the
+  device name from the topic, and the broker allows each device only its own.
+- **A refused publish is dropped silently.** The device gets no error (MQTT
+  3.1.1 can't report it) and nothing is stored. When a device's data doesn't
+  arrive, compare its topic with its certificate's CN first.
+- After `telemetry/` the topic is free, e.g. `bms/<CN>/telemetry/cells`. The
+  full topic is stored with every message.
+- **Devices must publish with QoS 1.** The broker keeps QoS 0 messages for no
+  one, so they are lost while the ingester is away.
+
+**Changing the rules or `mosquitto.conf`:** edit [config/](../mosquitto/config),
+commit, `make deploy`. The broker reads its config only at startup, so the
+deploy restarts it when a file there is newer than the running broker
+(tested). Connected devices reconnect.
+
+## The ingester
+
+[ingester/](../mosquitto/ingester) is a small Python service.
+
+- It subscribes with a persistent session (client id `ingester`, QoS 1) and
+  stores each message in `raw.messages`: receive time, device, topic, the
+  payload as received, and `payload_json` when the payload is valid JSON. New
+  devices go into `meta.devices`.
+- It writes through PostgREST as the GoTrue service account
+  `ingester@service.local`, role `ingest`: it may append, nothing else.
+- **It acknowledges a message only once it is stored.** While GoTrue,
+  PostgREST or the database is down, it retries (backing off to once a minute),
+  and the broker keeps the messages, up to 100,000 (`max_queued_messages`).
+  Beyond that, new messages are dropped. Tested: API down, ingester restarted,
+  broker restarted, nothing lost.
+- **At least once:** if the connection drops between storing and
+  acknowledging, a message is stored twice, with identical topic and payload.
+- Tested with 3000 messages: stored within about 3 seconds.
+
+Logs: `docker logs mqtt-ingester`. Connection changes, a count of stored
+messages once a minute while there's traffic, and every failed attempt with
+its reason.
+
+### First deploy
+
+1. **Its certificate** (CN `ingester`, see "Issuing certificates") goes into
+   `mosquitto/certs/ingester/` on the server. On the CA machine, in
+   `mosquitto/certs/`:
+   ```bash
+   scp pki/ca.crt pki/issued/ingester.crt pki/private/ingester.key <you>@cloud.reborn-project.eu:~
+   ```
+   On the server:
+   ```bash
+   sudo install -d -m 750 -o root -g 1883 /opt/reborn-cloud/mosquitto/certs/ingester
+   ```
+   ```bash
+   cd /opt/reborn-cloud/mosquitto/certs/ingester && sudo install -m 640 -o root -g 1883 ~/ca.crt ca.pem && sudo install -m 640 -o root -g 1883 ~/ingester.crt client.pem && sudo install -m 640 -o root -g 1883 ~/ingester.key client.key && rm ~/ca.crt ~/ingester.crt ~/ingester.key
+   ```
+2. **Its service account and `mosquitto/.env`**, with the same generated
+   password, which is never shown:
+   ```bash
+   cd /opt/reborn-cloud && P=$(openssl rand -hex 24) && printf 'INGEST_PASSWORD=%s\n' "$P" > mosquitto/.env && chmod 600 mosquitto/.env && printf '%s\n%s\n' "$P" "$P" | scripts/api-admin.sh create ingester@service.local ingest; unset P
+   ```
+3. `make deploy`.
+
+To change the password later: `scripts/api-admin.sh set-password <id>`, the
+same value into `mosquitto/.env`, then `make deploy`.
 
 ## The PKI
 
-Three files must exist in `mosquitto/certs/` on the server. None are in git:
+These files must exist in `mosquitto/certs/` on the server. None are in git:
 
 | File | What it is |
 |---|---|
 | `ca.pem` | CA certificate. Distributed to every device so it can verify the broker. |
-| `cert.pem` | Broker's server certificate, signed by the CA. |
+| `cert.pem` | Broker's server certificate for `mqtt.reborn-project.eu`, signed by the CA. |
 | `key.pem` | Broker's private key. |
+| `ingester/ca.pem`, `ingester/client.pem`, `ingester/client.key` | the CA certificate, and the ingester's certificate (CN `ingester`) and key |
 
 **The CA private key is the crown jewel and does not belong on this server.**
 Whoever holds it can mint a certificate for any device. Generate it somewhere
@@ -39,24 +115,46 @@ you control, keep it offline, and copy only the signed broker certificate onto
 the host. This is the same reasoning as the Borg passphrase: the thing that
 grants access should not live only on the machine it protects.
 
-The reference uses `easyrsa` and ships a `setup-certificates.sh`. On a Debian
-machine:
+The CA lives in `mosquitto/certs/` (gitignored) of the administrator's own
+checkout, built once with [setup-certificates.sh](../mosquitto/setup-certificates.sh)
+(`apt install easy-rsa`). It is in no backup of the server, so keep an offline
+copy of that folder: without it, no new certificate can be issued, and a new CA
+means a new `ca.pem` on every device.
+
+### Issuing certificates
+
+On the CA machine, in `mosquitto/certs/` (Easy-RSA 3.0.8). A **device**: its
+name becomes its CN, its MQTT username and the `<CN>` in its topics, so use
+letters, digits and `-` only:
 
 ```bash
-apt update && apt install easy-rsa
-# follow the reference's setup-certificates.sh to build the CA,
-# the broker certificate, and one certificate per device
+./easyrsa --batch --passin=file:ca_passfile build-client-full <device> nopass
 ```
 
-Copy them to the server, then set ownership. The broker drops privileges to the
+The device gets `pki/ca.crt`, `pki/issued/<device>.crt` and
+`pki/private/<device>.key`.
+
+The **broker** and **ingester** certificates were issued the same way, valid
+until February 2029:
+
+```bash
+./easyrsa --batch --passin=file:ca_passfile --subject-alt-name="DNS:mqtt.reborn-project.eu" build-server-full mqtt.reborn-project.eu nopass
+./easyrsa --batch --passin=file:ca_passfile build-client-full ingester nopass
+```
+
+If the passphrase is kept in a password manager instead of `ca_passfile`, leave
+out `--passin=…`; Easy-RSA then asks for it.
+
+Copy certificates to the server, then set ownership. The broker drops privileges to the
 `mosquitto` user — **uid/gid 1883** inside the container — so root-owned `600`
 files, which is what a PKI tool or a plain `cp` as root produces, are unreadable
-to it:
+to it. The ingester runs as the same uid:
 
 ```bash
-sudo chown root:1883 /opt/reborn-cloud/mosquitto/certs/*.pem
-sudo chmod 640       /opt/reborn-cloud/mosquitto/certs/*.pem
+sudo chown root:1883 /opt/reborn-cloud/mosquitto/certs/*.pem /opt/reborn-cloud/mosquitto/certs/ingester/*
+sudo chmod 640       /opt/reborn-cloud/mosquitto/certs/*.pem /opt/reborn-cloud/mosquitto/certs/ingester/*
 ```
+
 
 `640 root:1883` is readable by the broker and by nobody else. The CA and server
 certificates are public and would be harmless at `644`, but a uniform mode is
@@ -149,11 +247,12 @@ belongs in the host-firewall work.
 [scripts/mqtt-test.sh](../scripts/mqtt-test.sh) does both checks that matter:
 
 ```bash
-./scripts/mqtt-test.sh --host <broker-host> --certs /path/to/device-certs
+./scripts/mqtt-test.sh --certs /path/to/device-certs
 ```
 
 It expects `ca.pem`, `client.pem` and `client.key` in that directory (override
-with `--ca/--cert/--key`) and runs:
+with `--ca/--cert/--key`), connects to `mqtt.reborn-project.eu` (`--host`) and
+runs:
 
 1. **Round trip** — subscribe, publish with the client certificate, confirm the
    exact message returns. Publishing alone is weak evidence; the round trip
@@ -165,7 +264,9 @@ with `--ca/--cert/--key`) and runs:
 It exits non-zero if either check fails, so it is usable as a smoke test after
 deploys and certificate rotations. It uses `mosquitto_pub`/`mosquitto_sub` if
 installed and otherwise runs them from the `eclipse-mosquitto` image, so the
-server needs nothing beyond Docker. It publishes only to a `test/` topic.
+server needs nothing beyond Docker. It publishes only to
+`test/<CN>/mqtt-test`, the one test topic the access rules allow that
+certificate.
 
 Both failure modes were verified against a live broker: a client certificate
 signed by a different CA fails check 1, and a broker with
@@ -173,21 +274,36 @@ signed by a different CA fails check 1, and a broker with
 
 **`--host` must match the broker certificate's CN/SAN.** TLS hostname
 verification happens before authentication, so connecting to `localhost` when
-the certificate names `mqtt.example.org` fails with a confusing error long
-before the client certificate is considered. `--insecure` skips that check for
+the certificate names `mqtt.reborn-project.eu` fails with a confusing error long
+before the client certificate is considered. The default name works from
+anywhere, including the server itself. `--insecure` skips that check for
 debugging; never use it to "fix" a real problem.
+
+**End to end, device to database:** publish one telemetry message with a
+device certificate, then look for it in the database. The `-q 1` matters: see
+"Topics and access rules".
+
+```bash
+mosquitto_pub -h mqtt.reborn-project.eu -p 8883 --cafile ca.pem --cert client.pem --key client.key -q 1 -t bms/<CN>/telemetry/test -m '{"test": 1}'
+```
+```bash
+docker exec timescaledb_server psql -U postgres -c "SELECT received_at, device, topic, payload_json FROM raw.messages ORDER BY received_at DESC LIMIT 5"
+```
 
 Also worth a look after any change:
 
 ```bash
 docker logs mosquitto | tail -20     # expect "mosquitto version 2.x running"
+docker logs mqtt-ingester | tail -5  # expect "connected to mqtt.reborn-project.eu"
 ```
 
 ## Backups
 
-`mosquitto/certs/` is included in the nightly Borg archive — losing the CA means
-re-issuing a certificate for every device. It is picked up conditionally, so the
-backup does not fail on a host where this stack is not deployed.
+`mosquitto/certs/` (the broker's and the ingester's keys) and `mosquitto/.env`
+are included in the nightly Borg archive. The certificates are picked up
+conditionally, so the backup does not fail on a host where this stack is not
+deployed. The CA's private key isn't on the server and so isn't in this
+backup: its offline copy is the only one (see "The PKI").
 
 Retained messages and queued QoS>0 messages live in the `mosquitto_data` volume
 and are **not** backed up: they are transient by nature, and a restored broker
@@ -199,8 +315,6 @@ should not replay stale telemetry.
   This config drops to `error warning notice`; combined with the json-file
   limits (10m x 3) the broker cannot fill the disk. If you need packet-level
   debugging, raise it temporarily and put it back.
-- **Persistence.** `mosquitto_data` holds retained messages and subscriptions.
-  Removing it loses retained state but nothing durable.
-- **Topic structure** is not enforced by the broker. Mosquitto 2 can restrict
-  which topics a username may publish to via an ACL file — worth adding once the
-  topic scheme is agreed, so a compromised device cannot publish as another.
+- **Persistence.** `mosquitto_data` holds retained messages, the ingester's
+  session and the messages queued for it. The broker writes it to disk on
+  shutdown and every 30 minutes. Removing it loses telemetry not yet stored.

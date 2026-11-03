@@ -14,6 +14,7 @@ complete even though it holds no values.
 | `nextcloud` | `nextcloud/.env` | PostgreSQL credentials, Nextcloud admin credentials, trusted domains/proxies |
 | `timescaledb` | `timescaledb/.env` | `POSTGRES_PASSWORD`; the `authenticator` and `supabase_auth_admin` login passwords |
 | `api` | `api/.env` | `JWT_SECRET`; the same two login passwords as `timescaledb/.env` (copies, must match) |
+| `mosquitto` | `mosquitto/.env` | `INGEST_PASSWORD`, the ingester's API service account (`ingester@service.local`). Must match the account's password in GoTrue. |
 
 `.gitignore` blocks `.env`, `*.env`, `acme*.json`, `letsencrypt/`,
 `passwords_output.csv` and `userlist.csv`. Verify before every first push to a
@@ -39,7 +40,8 @@ leaked:
   the files name people, so they stay on the server, not in git. The bastion's
   own host key (private) lives in the `bastion_hostkeys` Docker volume. Neither
   is in the backup; both can be recreated ([runbook-bastion.md](runbook-bastion.md)).
-- `mosquitto/certs/` — the MQTT CA certificate and the broker's private key.
+- `mosquitto/certs/` — the MQTT CA certificate, the broker's private key, and
+  the ingester's private key (`certs/ingester/`).
   Losing the CA means re-issuing a certificate for every device. The CA's
   *private* key should never be copied here in the first place: whoever holds it
   can mint a certificate for any device. See

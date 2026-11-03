@@ -1,3 +1,12 @@
+# MQTT broker for the BMS devices, and the ingester that stores their telemetry
+# through the API. See docs/runbook-mosquitto.md.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   mosquitto:
     # Major-line tag, matching this repo's existing convention for traefik and
@@ -15,29 +24,77 @@ services:
       - "8883:8883"
 
     volumes:
-      # Mount the FILE, not the directory: the image ships defaults in
-      # /mosquitto/config, and a directory mount would mask them.
-      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      # The directory, not single files: after `git pull` replaces a file, a
+      # single-file mount keeps showing the old one. This masks the image's
+      # default config (an anonymous listener), which is intended. `make deploy`
+      # restarts the broker when a file here changes.
+      - ./config:/mosquitto/config:ro
       # Server key/cert and the CA. Not in git - see docs/runbook-mosquitto.md.
       - ./certs:/mosquitto/certs:ro
       # Retained messages, subscriptions and queued QoS>0 messages.
       - mosquitto_data:/mosquitto/data
+
+    networks:
+      # Published 8883 for the devices.
+      default:
+      ingest:
+        # The name in the broker's certificate, so the ingester verifies the
+        # broker exactly like a device does, without leaving Docker.
+        aliases:
+          - mqtt.reborn-project.eu
 
     # No healthcheck. Every listener requires a client certificate, so a probe
     # would need either its own certificate or a second unauthenticated listener
     # - both worse than having no healthcheck. `restart: unless-stopped` covers
     # a crashing broker; a wedged one is caught by the ingest going quiet.
 
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
+
+  # Subscribes to all device telemetry and stores it through PostgREST as role
+  # `ingest`. It has no way to the database itself.
+  ingester:
+    build: ./ingester
+    image: reborn-ingester:local
+    container_name: mqtt-ingester
+    restart: unless-stopped
+    environment:
+      MQTT_HOST: mqtt.reborn-project.eu
+      GOTRUE_URL: http://gotrue:9999
+      POSTGREST_URL: http://postgrest:3000
+      INGEST_EMAIL: ingester@service.local
+      INGEST_PASSWORD: ${INGEST_PASSWORD}
+    volumes:
+      # ca.pem, client.pem, client.key: its certificate, CN `ingester`.
+      - ./certs/ingester:/certs:ro
+    # The broker's uid, so one rule (root:1883, 640) covers every file in
+    # certs/. The ingester only sees its own directory.
+    user: "1883:1883"
+    # Passes `docker stop` on to Python, which as PID 1 would ignore it.
+    init: true
+    networks:
+      - ingest
+      - api-backend
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging: *logging
 
 volumes:
   mosquitto_data:
 
-# No explicit network. The broker only needs inbound from the internet, and it
-# must NOT go on `db-backend`: that network is internal, and Docker refuses to
-# publish a port for a container on an internal network. The future MQTT->DB
-# bridge is what spans both, joining `mosquitto_default` and `db-backend`.
+networks:
+  # `default` (mosquitto_default, a normal bridge) publishes 8883; Docker can't
+  # publish a port from a container that is only on internal networks.
+  #
+  # Broker and ingester. Internal: the ingester has no internet access.
+  ingest:
+    internal: true
+  # The ingester's only way to the data: GoTrue and PostgREST.
+  api-backend:
+    external: true
