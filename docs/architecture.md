@@ -156,6 +156,7 @@ designed in detail until the trigger logic is defined.
 
 | Topic | Where |
 |---|---|
+| Routine administration: daily, weekly, monthly checks and updates | [runbook-maintenance.md](runbook-maintenance.md) |
 | Deploying, tags | [runbook-deploy.md](runbook-deploy.md) |
 | Rollback | [runbook-rollback.md](runbook-rollback.md) |
 | Backup and restore (nightly Borg to a Hetzner Storage Box) | [runbook-backup.md](runbook-backup.md) |

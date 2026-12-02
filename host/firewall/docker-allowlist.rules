@@ -21,6 +21,8 @@
 -A DOCKER-USER -i @IFACE@ -p tcp -m conntrack --ctstate NEW --ctorigdstport 443 -j RETURN
 -A DOCKER-USER -i @IFACE@ -p tcp -m conntrack --ctstate NEW --ctorigdstport 2222 -j RETURN
 -A DOCKER-USER -i @IFACE@ -p tcp -m conntrack --ctstate NEW --ctorigdstport 8883 -j RETURN
+-A DOCKER-USER -i @IFACE@ -p tcp -m conntrack --ctstate NEW --ctorigdstport 2333 -j RETURN
+-A DOCKER-USER -i @IFACE@ -p tcp -m conntrack --ctstate NEW --ctorigdstport 65201 -j RETURN
 # Everything else arriving from the internet for a container: log a few, drop.
 -A DOCKER-USER -i @IFACE@ -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW DOCKER BLOCK] "
 -A DOCKER-USER -i @IFACE@ -j DROP
